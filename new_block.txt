@@ -1,0 +1,285 @@
+const BackupsPanel = () => {
+  const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
+
+  const defaultPlanForm = {
+    name: "",
+    type: "FULL" as BackupType,
+    scheduleCron: "0 2 * * *",
+    retentionDays: "30",
+    storageEndpoint: "",
+    storageRegion: "",
+    status: "ACTIVE" as MaintenancePlanStatus
+  };
+  const [planForm, setPlanForm] = useState(defaultPlanForm);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+
+  const defaultRunForm = {
+    planId: "",
+    status: "SUCCESS" as MaintenanceRunStatus,
+    startedAt: "",
+    completedAt: "",
+    sizeBytes: "",
+    artifactUri: ""
+  };
+  const [runForm, setRunForm] = useState(defaultRunForm);
+
+  const plansQuery = useQuery<PaginatedResponse<BackupPlan>>({
+    queryKey: ["maintenance", "backups", page],
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<BackupPlan>>("/maintenance/backups/plans", {
+        params: { page, size: PAGE_SIZE }
+      });
+      return res.data;
+    }
+  });
+
+  const runsQuery = useQuery<BackupRun[]>({
+    queryKey: ["maintenance", "backups", "runs"],
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<BackupRun>>("/maintenance/backups/runs", {
+        params: { page: 1, size: 5 }
+      });
+      return res.data.data;
+    }
+  });
+
+  const planMutation = useMutation({
+    mutationFn: async ({ id, body }: { id?: string; body: Record<string, unknown> }) => {
+      if (id) {
+        await api.put(`/maintenance/backups/plans/${id}`, body);
+      } else {
+        await api.post("/maintenance/backups/plans", body);
+      }
+    },
+    onSuccess: (_, { id }) => {
+      toast.success(id ? "备份计划已更新" : "备份计划已创建");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "backups"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
+      setPlanForm(defaultPlanForm);
+      setEditingPlanId(null);
+    },
+    onError: () => toast.error("保存失败，请稍后再试")
+  });
+
+  const runMutation = useMutation({
+    mutationFn: async ({ planId, ...body }: { planId: string; [key: string]: unknown }) => {
+      await api.post(`/maintenance/backups/plans/${planId}/run`, body);
+    },
+    onSuccess: () => {
+      toast.success("执行记录已登记");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "backups"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
+      setRunForm(defaultRunForm);
+    },
+    onError: () => toast.error("登记失败")
+  });
+
+  const plans = plansQuery.data?.data ?? [];
+  const pagination = plansQuery.data?.meta ?? { page: 1, totalPages: 1, total: 0, size: PAGE_SIZE };
+
+  const handleSavePlan = () => {
+    if (!planForm.name.trim() || !planForm.scheduleCron.trim() || !planForm.storageEndpoint.trim()) {
+      toast.error("请补充计划名称、调度表达式与存储位置");
+      return;
+    }
+    planMutation.mutate({
+      id: editingPlanId ?? undefined,
+      body: {
+        name: planForm.name.trim(),
+        type: planForm.type,
+        scheduleCron: planForm.scheduleCron.trim(),
+        retentionDays: Number(planForm.retentionDays) || 30,
+        storageEndpoint: planForm.storageEndpoint.trim(),
+        storageRegion: planForm.storageRegion.trim() || undefined,
+        status: planForm.status
+      }
+    });
+  };
+
+  const startPlanEdit = (plan: BackupPlan) => {
+    setEditingPlanId(plan.id);
+    setPlanForm({
+      name: plan.name,
+      type: plan.type,
+      scheduleCron: plan.scheduleCron,
+      retentionDays: String(plan.retentionDays),
+      storageEndpoint: plan.storageEndpoint,
+      storageRegion: plan.storageRegion ?? "",
+      status: plan.status
+    });
+  };
+
+  const cancelPlanEdit = () => {
+    setEditingPlanId(null);
+    setPlanForm(defaultPlanForm);
+  };
+
+  const handleRecordRun = () => {
+    if (!runForm.planId) {
+      toast.error("请选择备份计划");
+      return;
+    }
+    runMutation.mutate({
+      planId: runForm.planId,
+      status: runForm.status,
+      startedAt: runForm.startedAt ? new Date(runForm.startedAt).toISOString() : undefined,
+      completedAt: runForm.completedAt ? new Date(runForm.completedAt).toISOString() : undefined,
+      sizeBytes: runForm.sizeBytes ? Number(runForm.sizeBytes) : undefined,
+      artifactUri: runForm.artifactUri.trim() || undefined
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      {plansQuery.isLoading ? (
+        <p className="text-sm text-slate-400">备份计划加载中...</p>
+      ) : plansQuery.error ? (
+        <p className="text-sm text-rose-300">备份计划加载失败，请稍后重试</p>
+      ) : (
+        <>
+          <Table headers={["计划", "类型", "调度", "状态", "最近执行", "操作"]}>
+            {plans.map((plan) => (
+              <tr key={plan.id}>
+                <td className="px-4 py-3">
+                  <p className="font-semibold text-white">{plan.name}</p>
+                  <p className="text-xs text-slate-500">{plan.storageEndpoint}</p>
+                </td>
+                <td className="px-4 py-3 text-sm text-slate-300">
+                  {plan.type === "FULL" ? "全量" : plan.type === "INCREMENTAL" ? "增量" : "快照"}
+                </td>
+                <td className="px-4 py-3 text-xs text-slate-400">{plan.scheduleCron}</td>
+                <td className="px-4 py-3 text-sm text-slate-300">{planStatusLabels[plan.status]}</td>
+                <td className="px-4 py-3 text-sm text-slate-300">{formatDateTime(plan.lastRunAt)}</td>
+                <td className="px-4 py-3 text-sm">
+                  <button
+                    className={`${tableActionButtonBase} bg-brand/15 text-brand`}
+                    onClick={() => startPlanEdit(plan)}
+                  >
+                    编辑
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {plans.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-4 py-5 text-center text-sm text-slate-500">
+                  暂无备份计划
+                </td>
+              </tr>
+            )}
+          </Table>
+          <PaginationBar page={pagination.page} totalPages={pagination.totalPages} onChange={setPage} />
+        </>
+      )}
+
+      <section className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-semibold text-white">新增 / 编辑备份计划</h3>
+          {editingPlanId && (
+            <button onClick={cancelPlanEdit} className="text-sm text-amber-300 underline underline-offset-4">
+              取消编辑
+            </button>
+          )}
+        </div>
+        {editingPlanId && (
+          <p className="mt-1 text-xs text-amber-200">
+            正在编辑计划：{planForm.name || "未命名"}
+          </p>
+        )}
+        <div className="mt-3 grid gap-4 md:grid-cols-2">
+          <label className="text-sm text-slate-400">
+            计划名称
+            <input
+              value={planForm.name}
+              onChange={(event) => setPlanForm((prev) => ({ ...prev, name: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            备份类型
+            <select
+              value={planForm.type}
+              onChange={(event) => setPlanForm((prev) => ({ ...prev, type: event.target.value as BackupType }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            >
+              <option value="FULL">全量</option>
+              <option value="INCREMENTAL">增量</option>
+              <option value="SNAPSHOT">快照</option>
+            </select>
+          </label>
+          <label className="text-sm text-slate-400">
+            调度表达式 (CRON)
+            <input
+              value={planForm.scheduleCron}
+              onChange={(event) => setPlanForm((prev) => ({ ...prev, scheduleCron: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            保留天数
+            <input
+              type="number"
+              min={1}
+              value={planForm.retentionDays}
+              onChange={(event) => setPlanForm((prev) => ({ ...prev, retentionDays: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            存储位置 / 桶
+            <input
+              value={planForm.storageEndpoint}
+              onChange={(event) => setPlanForm((prev) => ({ ...prev, storageEndpoint: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            存储区域
+            <input
+              value={planForm.storageRegion}
+              onChange={(event) => setPlanForm((prev) => ({ ...prev, storageRegion: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text白 outline-none"
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            计划状态
+            <select
+              value={planForm.status}
+              onChange={(event) =>
+                setPlanForm((prev) => ({ ...prev, status: event.target.value as MaintenancePlanStatus }))
+              }
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text白 outline-none"
+            >
+              {Object.entries(planStatusLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button
+            onClick={handleSavePlan}
+            disabled={planMutation.isPending}
+            className="rounded-full bg-brand px-5 py-2 text-sm font-semibold text-brand-foreground disabled:opacity-50"
+          >
+            {planMutation.isPending ? "提交中..." : editingPlanId ? "保存修改" : "保存计划"}
+          </button>
+          {editingPlanId && (
+            <button
+              type="button"
+              onClick={cancelPlanEdit}
+              className="rounded-full border border-white/20 px-4 py-2 text-sm text-slate-200"
+            >
+              取消
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border白/10 bg-slate-950/40 p-4">
+        <h3 className="text-base font-semibold text白">登记备份执行</h3>
+        <div className="mt-3 grid gap-4 md:grid-cols-2">
+... (truncated)

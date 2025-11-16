@@ -1,0 +1,19 @@
+{
+  "name": "property-management-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@8.15.4",
+  "scripts": {
+    "dev:frontend": "pnpm --filter @property/frontend dev",
+    "dev:backend": "pnpm --filter @property/backend start:dev",
+    "prisma:generate": "pnpm --filter @property/backend prisma:generate",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "format": "pnpm -r format"
+  },
+  "engines": {
+    "node": ">=18.18.0",
+    "pnpm": ">=8.6.0"
+  }
+}
