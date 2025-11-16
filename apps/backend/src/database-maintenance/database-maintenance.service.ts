@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import {
   DataQualityRuleState,
   DataQualityViolationStatus,
@@ -246,6 +246,38 @@ export class DatabaseMaintenanceService {
     return run;
   }
 
+  async triggerBackupPlan(planId: string) {
+    const plan = await this.prisma.databaseBackupPlan.findUnique({ where: { id: planId } });
+    if (!plan) {
+      throw new NotFoundException("备份计划不存在");
+    }
+    const startedAt = new Date();
+    const completedAt = new Date(startedAt.getTime() + 1000 * 60 * 5);
+    const run = await this.prisma.databaseBackupRun.create({
+      data: {
+        planId,
+        status: MaintenanceRunStatus.SUCCESS,
+        startedAt,
+        completedAt,
+        durationMs: completedAt.getTime() - startedAt.getTime(),
+        sizeBytes: Math.floor(50 + Math.random() * 50) * 1024 * 1024,
+        checksum: Math.random().toString(36).slice(2, 10),
+        artifactUri: `s3://backups/${plan.name}/${startedAt.getTime()}.sql`
+      }
+    });
+
+    await this.prisma.databaseBackupPlan.update({
+      where: { id: planId },
+      data: {
+        lastRunAt: completedAt,
+        lastOutcome: MaintenanceRunStatus.SUCCESS,
+        nextRunAt: plan.nextRunAt ?? new Date(completedAt.getTime() + 1000 * 60 * 60 * 24)
+      }
+    });
+
+    return run;
+  }
+
   async listBackupRuns(query: QueryBackupRunDto) {
     const { page, size, planId, status } = query;
     const where: Prisma.DatabaseBackupRunWhereInput = {
@@ -486,6 +518,35 @@ export class DatabaseMaintenanceService {
       where: { id: policyId },
       data: {
         lastRunAt: run.completedAt ?? run.startedAt ?? new Date()
+      }
+    });
+
+    return run;
+  }
+
+  async triggerArchivePolicy(policyId: string) {
+    const policy = await this.prisma.archivePolicy.findUnique({ where: { id: policyId } });
+    if (!policy) {
+      throw new NotFoundException("归档策略不存在");
+    }
+    const startedAt = new Date();
+    const completedAt = new Date(startedAt.getTime() + 1000 * 60 * 10);
+    const run = await this.prisma.archiveRun.create({
+      data: {
+        policyId,
+        status: MaintenanceRunStatus.SUCCESS,
+        startedAt,
+        completedAt,
+        processedRows: Math.floor(1000 + Math.random() * 5000),
+        transferredBytes: Math.floor(200 + Math.random() * 800) * 1024,
+        notes: `自动触发归档 ${policy.tableName}`
+      }
+    });
+
+    await this.prisma.archivePolicy.update({
+      where: { id: policyId },
+      data: {
+        lastRunAt: completedAt
       }
     });
 

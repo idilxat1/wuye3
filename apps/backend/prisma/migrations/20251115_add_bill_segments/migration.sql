@@ -1,4 +1,4 @@
 ALTER TABLE "PropertyBill"
-  ADD COLUMN "buildingNo" TEXT,
-  ADD COLUMN "unitNo" TEXT,
-  ADD COLUMN "roomNo" TEXT;
+  ADD COLUMN IF NOT EXISTS "buildingNo" TEXT,
+  ADD COLUMN IF NOT EXISTS "unitNo" TEXT,
+  ADD COLUMN IF NOT EXISTS "roomNo" TEXT;

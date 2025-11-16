@@ -96,6 +96,16 @@ export class DatabaseMaintenanceController {
     return run;
   }
 
+  @Post("backups/plans/:id/trigger")
+  async triggerBackupPlan(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    const run = await this.maintenanceService.triggerBackupPlan(id);
+    await this.logsService.record(user, "Trigger Backup Plan", "maintenance:backup-run", {
+      planId: id,
+      runId: run.id
+    });
+    return run;
+  }
+
   @Get("backups/runs")
   listBackupRuns(@Query() query: QueryBackupRunDto) {
     return this.maintenanceService.listBackupRuns(query);
@@ -237,6 +247,16 @@ export class DatabaseMaintenanceController {
   ) {
     const run = await this.maintenanceService.recordArchiveRun(id, dto);
     await this.logsService.record(user, "Record Archive Run", "maintenance:archive-run", {
+      policyId: id,
+      runId: run.id
+    });
+    return run;
+  }
+
+  @Post("archive/policies/:id/trigger")
+  async triggerArchivePolicy(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    const run = await this.maintenanceService.triggerArchivePolicy(id);
+    await this.logsService.record(user, "Trigger Archive Policy", "maintenance:archive-run", {
       policyId: id,
       runId: run.id
     });

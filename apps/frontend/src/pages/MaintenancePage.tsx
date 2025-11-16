@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import api from "../lib/api";
@@ -128,6 +128,94 @@ type SchemaFormState = {
   reviewNotes: string;
 };
 
+type ArchiveStrategy = "PARTITION" | "COLD_STORAGE" | "SNAPSHOT";
+
+type ArchivePolicy = {
+  id: string;
+  name: string;
+  tableName: string;
+  partitionField?: string | null;
+  retentionDays: number;
+  strategy: ArchiveStrategy;
+  scope?: Record<string, unknown> | null;
+  status: MaintenancePlanStatus;
+  lastRunAt?: string | null;
+  createdAt?: string | null;
+};
+
+type ArchiveRun = {
+  id: string;
+  policyId: string;
+  status: MaintenanceRunStatus;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  processedRows?: number | null;
+  transferredBytes?: number | null;
+  notes?: string | null;
+  errorMessage?: string | null;
+  policy?: { id: string; name: string };
+};
+
+type ArchivePolicyFormState = {
+  name: string;
+  tableName: string;
+  partitionField: string;
+  retentionDays: string;
+  strategy: ArchiveStrategy;
+  scope: string;
+  status: MaintenancePlanStatus;
+};
+
+type ArchiveRunFormState = {
+  policyId: string;
+  status: MaintenanceRunStatus;
+  startedAt: string;
+  completedAt: string;
+  processedRows: string;
+  transferredBytes: string;
+  notes: string;
+  errorMessage: string;
+};
+
+type IndexInsight = {
+  id: string;
+  tableName: string;
+  indexName?: string | null;
+  issueType: "MISSING_INDEX" | "UNUSED_INDEX" | "BLOATED_INDEX" | "HOT_QUERY";
+  impactScore: number;
+  recommendation: string;
+  status: "OPEN" | "PLANNED" | "COMPLETED" | "IGNORED";
+  detectedAt?: string | null;
+  resolvedAt?: string | null;
+  notes?: string | null;
+};
+
+type AuditEvent = {
+  id: string;
+  resource: string;
+  resourceId?: string | null;
+  action: string;
+  actorId?: string | null;
+  actorName?: string | null;
+  actorRole?: string | null;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  createdAt?: string | null;
+};
+
+type IndexFilterState = {
+  tableName: string;
+  issueType: "" | IndexInsight["issueType"];
+  status: "" | IndexInsight["status"];
+};
+
+type AuditFilterState = {
+  resource: string;
+  action: string;
+  start: string;
+  end: string;
+};
+
 const PAGE_SIZE = 10;
 
 const PLAN_STATUS_LABELS: Record<MaintenancePlanStatus, string> = {
@@ -168,6 +256,33 @@ const SCHEMA_STATUS_LABELS: Record<SchemaChange["status"], string> = {
   APPLIED: "已应用",
   ROLLEDBACK: "已回滚",
   REJECTED: "已拒绝"
+};
+
+const ARCHIVE_STRATEGY_LABELS: Record<ArchiveStrategy, string> = {
+  PARTITION: "分区归档",
+  COLD_STORAGE: "冷存储",
+  SNAPSHOT: "快照封存"
+};
+
+const INDEX_ISSUE_LABELS: Record<IndexInsight["issueType"], string> = {
+  MISSING_INDEX: "缺失索引",
+  UNUSED_INDEX: "冗余索引",
+  BLOATED_INDEX: "膨胀索引",
+  HOT_QUERY: "高频热点"
+};
+
+const INDEX_STATUS_LABELS: Record<IndexInsight["status"], string> = {
+  OPEN: "待处理",
+  PLANNED: "已计划",
+  COMPLETED: "已完成",
+  IGNORED: "已忽略"
+};
+
+const INDEX_STATUS_COLORS: Record<IndexInsight["status"], string> = {
+  OPEN: "bg-red-100 text-red-800",
+  PLANNED: "bg-amber-100 text-amber-800",
+  COMPLETED: "bg-green-100 text-green-800",
+  IGNORED: "bg-slate-100 text-slate-800"
 };
 
 const formatDateTime = (value?: string | Date | null) => {
@@ -273,6 +388,27 @@ const defaultRunForm: RunFormState = {
   nextRunAt: ""
 };
 
+const defaultArchivePolicyForm: ArchivePolicyFormState = {
+  name: "",
+  tableName: "",
+  partitionField: "",
+  retentionDays: "90",
+  strategy: "PARTITION",
+  scope: "",
+  status: "ACTIVE"
+};
+
+const defaultArchiveRunForm: ArchiveRunFormState = {
+  policyId: "",
+  status: "SUCCESS",
+  startedAt: "",
+  completedAt: "",
+  processedRows: "",
+  transferredBytes: "",
+  notes: "",
+  errorMessage: ""
+};
+
 const defaultSchemaForm: SchemaFormState = {
   version: "",
   description: "",
@@ -285,17 +421,41 @@ const defaultSchemaForm: SchemaFormState = {
   reviewNotes: ""
 };
 
+const defaultIndexFilter: IndexFilterState = {
+  tableName: "",
+  issueType: "",
+  status: ""
+};
+
+const defaultAuditFilter: AuditFilterState = {
+  resource: "",
+  action: "",
+  start: "",
+  end: ""
+};
+
 const MaintenancePage: React.FC = () => {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"overview" | "plans" | "runs" | "schema">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "plans" | "runs" | "archive" | "schema">("overview");
   const [planPage, setPlanPage] = useState(1);
   const [runsPage, setRunsPage] = useState(1);
   const [planForm, setPlanForm] = useState<PlanFormState>(defaultPlanForm);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [runForm, setRunForm] = useState<RunFormState>(defaultRunForm);
+  const [archivePolicyPage, setArchivePolicyPage] = useState(1);
+  const [archiveRunPage, setArchiveRunPage] = useState(1);
+  const [archivePolicyForm, setArchivePolicyForm] = useState<ArchivePolicyFormState>(defaultArchivePolicyForm);
+  const [editingArchivePolicyId, setEditingArchivePolicyId] = useState<string | null>(null);
+  const [archiveRunForm, setArchiveRunForm] = useState<ArchiveRunFormState>(defaultArchiveRunForm);
   const [schemaPage, setSchemaPage] = useState(1);
   const [schemaForm, setSchemaForm] = useState<SchemaFormState>(defaultSchemaForm);
   const [editingSchemaId, setEditingSchemaId] = useState<string | null>(null);
+  const [indexPage, setIndexPage] = useState(1);
+  const [indexFilters, setIndexFilters] = useState<IndexFilterState>(defaultIndexFilter);
+  const [indexFilterForm, setIndexFilterForm] = useState<IndexFilterState>(defaultIndexFilter);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditFilters, setAuditFilters] = useState<AuditFilterState>(defaultAuditFilter);
+  const [auditFilterForm, setAuditFilterForm] = useState<AuditFilterState>(defaultAuditFilter);
 
   const overviewQuery = useQuery<MaintenanceOverview>({
     queryKey: ["maintenance", "overview"],
@@ -350,6 +510,78 @@ const MaintenancePage: React.FC = () => {
   const schemaRows = schemaQuery.data?.data ?? [];
   const schemaPagination = schemaQuery.data?.meta ?? { page: 1, totalPages: 1, total: 0, size: PAGE_SIZE };
 
+  const archivePoliciesQuery = useQuery<PaginatedResponse<ArchivePolicy>>({
+    queryKey: ["maintenance", "archive", "policies", archivePolicyPage],
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<ArchivePolicy>>("/maintenance/archive/policies", {
+        params: { page: archivePolicyPage, size: PAGE_SIZE }
+      });
+      return res.data;
+    }
+  });
+  const archivePolicies = archivePoliciesQuery.data?.data ?? [];
+  const archivePolicyPagination = archivePoliciesQuery.data?.meta ?? { page: 1, totalPages: 1, total: 0, size: PAGE_SIZE };
+
+  const archivePolicyOptionsQuery = useQuery<ArchivePolicy[]>({
+    queryKey: ["maintenance", "archive", "policy-options"],
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<ArchivePolicy>>("/maintenance/archive/policies", {
+        params: { page: 1, size: 100 }
+      });
+      return res.data.data;
+    }
+  });
+  const archivePolicyOptions = archivePolicyOptionsQuery.data ?? [];
+
+  const archiveRunsQuery = useQuery<PaginatedResponse<ArchiveRun>>({
+    queryKey: ["maintenance", "archive", "runs", archiveRunPage],
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<ArchiveRun>>("/maintenance/archive/runs", {
+        params: { page: archiveRunPage, size: PAGE_SIZE }
+      });
+      return res.data;
+    }
+  });
+  const archiveRuns = archiveRunsQuery.data?.data ?? [];
+  const archiveRunPagination = archiveRunsQuery.data?.meta ?? { page: 1, totalPages: 1, total: 0, size: PAGE_SIZE };
+
+  const indexInsightsQuery = useQuery<PaginatedResponse<IndexInsight>>({
+    queryKey: ["maintenance", "index", indexPage, indexFilters.tableName, indexFilters.issueType, indexFilters.status],
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<IndexInsight>>("/maintenance/index-insights", {
+        params: {
+          page: indexPage,
+          size: PAGE_SIZE,
+          tableName: indexFilters.tableName || undefined,
+          issueType: indexFilters.issueType || undefined,
+          status: indexFilters.status || undefined
+        }
+      });
+      return res.data;
+    }
+  });
+  const indexInsights = indexInsightsQuery.data?.data ?? [];
+  const indexPagination = indexInsightsQuery.data?.meta ?? { page: 1, totalPages: 1, total: 0, size: PAGE_SIZE };
+
+  const auditEventsQuery = useQuery<PaginatedResponse<AuditEvent>>({
+    queryKey: ["maintenance", "audit-events", auditPage, auditFilters.resource, auditFilters.action, auditFilters.start, auditFilters.end],
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<AuditEvent>>("/maintenance/audit/events", {
+        params: {
+          page: auditPage,
+          size: PAGE_SIZE,
+          resource: auditFilters.resource || undefined,
+          action: auditFilters.action || undefined,
+          start: auditFilters.start || undefined,
+          end: auditFilters.end || undefined
+        }
+      });
+      return res.data;
+    }
+  });
+  const auditEvents = auditEventsQuery.data?.data ?? [];
+  const auditPagination = auditEventsQuery.data?.meta ?? { page: 1, totalPages: 1, total: 0, size: PAGE_SIZE };
+
   const planMutation = useMutation({
     mutationFn: async ({ id, body }: { id?: string; body: Record<string, unknown> }) => {
       if (id) {
@@ -402,6 +634,91 @@ const MaintenancePage: React.FC = () => {
     onError: () => toast.error("保存失败，请稍后重试")
   });
 
+  const archivePolicyMutation = useMutation({
+    mutationFn: async ({ id, body }: { id?: string; body: Record<string, unknown> }) => {
+      if (id) {
+        await api.put(`/maintenance/archive/policies/${id}`, body);
+      } else {
+        await api.post("/maintenance/archive/policies", body);
+      }
+    },
+    onSuccess: (_data, variables) => {
+      toast.success(variables.id ? "归档策略已更新" : "归档策略已创建");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policies"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policy-options"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
+      setArchivePolicyForm(defaultArchivePolicyForm);
+      setEditingArchivePolicyId(null);
+      setArchivePolicyPage(1);
+    },
+    onError: () => toast.error("保存归档策略失败，请稍后再试")
+  });
+
+  const archiveStatusMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: MaintenancePlanStatus }) => {
+      await api.put(`/maintenance/archive/policies/${id}`, { status });
+    },
+    onSuccess: () => {
+      toast.success("策略状态已更新");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policies"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policy-options"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
+    },
+    onError: () => toast.error("切换状态失败，请稍后再试")
+  });
+
+  const archiveRunMutation = useMutation({
+    mutationFn: async ({ policyId, body }: { policyId: string; body: Record<string, unknown> }) => {
+      await api.post(`/maintenance/archive/policies/${policyId}/run`, body);
+    },
+    onSuccess: () => {
+      toast.success("归档执行已记录");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "runs"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policies"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
+      setArchiveRunPage(1);
+      setArchiveRunForm((prev) => ({ ...defaultArchiveRunForm, policyId: prev.policyId }));
+    },
+    onError: () => toast.error("记录归档执行失败，请稍后再试")
+  });
+
+  const triggerBackupMutation = useMutation({
+    mutationFn: async (planId: string) => {
+      await api.post(`/maintenance/backups/plans/${planId}/trigger`);
+    },
+    onSuccess: () => {
+      toast.success("已触发一次备份执行");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "backups"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "backups", "runs"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
+    },
+    onError: () => toast.error("触发备份失败，请稍后再试")
+  });
+
+  const triggerArchiveMutation = useMutation({
+    mutationFn: async (policyId: string) => {
+      await api.post(`/maintenance/archive/policies/${policyId}/trigger`);
+    },
+    onSuccess: () => {
+      toast.success("已触发一次归档执行");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policies"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "runs"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
+    },
+    onError: () => toast.error("触发归档失败，请稍后再试")
+  });
+
+  const indexStatusMutation = useMutation({
+    mutationFn: async ({ id, body }: { id: string; body: Record<string, unknown> }) => {
+      await api.put(`/maintenance/index-insights/${id}`, body);
+    },
+    onSuccess: () => {
+      toast.success("索引状态已更新");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "index"] });
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
+    },
+    onError: () => toast.error("更新索引状态失败，请稍后再试")
+  });
   const totalPendingChanges = useMemo(() => {
     const breakdown = overviewQuery.data?.schemaChanges.statusBreakdown ?? {};
     return (breakdown.PROPOSED ?? 0) + (breakdown.APPROVED ?? 0);
@@ -447,6 +764,10 @@ const MaintenancePage: React.FC = () => {
     planMutation.mutate({ id: plan.id, body: { status: nextStatus } });
   };
 
+  const handleTriggerPlan = (plan: BackupPlan) => {
+    triggerBackupMutation.mutate(plan.id);
+  };
+
   const handleRecordRun = () => {
     if (!runForm.planId) {
       toast.error("请选择备份计划");
@@ -464,6 +785,95 @@ const MaintenancePage: React.FC = () => {
         checksum: runForm.checksum.trim() || undefined,
         failureReason: runForm.failureReason.trim() || undefined,
         nextRunAt: runForm.nextRunAt ? new Date(runForm.nextRunAt).toISOString() : undefined
+      }
+    });
+  };
+
+  const handleSaveArchivePolicy = () => {
+    if (!archivePolicyForm.name.trim() || !archivePolicyForm.tableName.trim()) {
+      toast.error("请填写策略名称和目标表名");
+      return;
+    }
+    const retentionDays = Number(archivePolicyForm.retentionDays);
+    if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
+      toast.error("请输入有效的保留天数");
+      return;
+    }
+    let scopePayload: Record<string, unknown> | undefined;
+    if (archivePolicyForm.scope.trim()) {
+      try {
+        const parsed = JSON.parse(archivePolicyForm.scope.trim());
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("invalid");
+        }
+        scopePayload = parsed;
+      } catch {
+        toast.error("Scope 需填写合法 JSON 对象");
+        return;
+      }
+    }
+    archivePolicyMutation.mutate({
+      id: editingArchivePolicyId ?? undefined,
+      body: {
+        name: archivePolicyForm.name.trim(),
+        tableName: archivePolicyForm.tableName.trim(),
+        partitionField: archivePolicyForm.partitionField.trim() || undefined,
+        retentionDays,
+        strategy: archivePolicyForm.strategy,
+        scope: scopePayload,
+        status: archivePolicyForm.status
+      }
+    });
+  };
+
+  const startEditArchivePolicy = (policy: ArchivePolicy) => {
+    setEditingArchivePolicyId(policy.id);
+    setArchivePolicyForm({
+      name: policy.name,
+      tableName: policy.tableName,
+      partitionField: policy.partitionField ?? "",
+      retentionDays: String(policy.retentionDays),
+      strategy: policy.strategy,
+      scope: policy.scope ? JSON.stringify(policy.scope, null, 2) : "",
+      status: policy.status
+    });
+    setActiveTab("archive");
+  };
+
+  const handleToggleArchiveStatus = (policy: ArchivePolicy) => {
+    const nextStatus: MaintenancePlanStatus = policy.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
+    archiveStatusMutation.mutate({ id: policy.id, status: nextStatus });
+  };
+
+  const handleTriggerArchive = (policy: ArchivePolicy) => {
+    triggerArchiveMutation.mutate(policy.id);
+  };
+
+  const handleRecordArchiveRun = () => {
+    if (!archiveRunForm.policyId) {
+      toast.error("请选择归档策略");
+      return;
+    }
+    const processedRows = archiveRunForm.processedRows ? Number(archiveRunForm.processedRows) : undefined;
+    if (processedRows !== undefined && !Number.isFinite(processedRows)) {
+      toast.error("处理行数需为数字");
+      return;
+    }
+    const transferredBytes = archiveRunForm.transferredBytes ? Number(archiveRunForm.transferredBytes) : undefined;
+    if (transferredBytes !== undefined && !Number.isFinite(transferredBytes)) {
+      toast.error("传输字节数需为数字");
+      return;
+    }
+    archiveRunMutation.mutate({
+      policyId: archiveRunForm.policyId,
+      body: {
+        status: archiveRunForm.status,
+        startedAt: archiveRunForm.startedAt ? new Date(archiveRunForm.startedAt).toISOString() : undefined,
+        completedAt: archiveRunForm.completedAt ? new Date(archiveRunForm.completedAt).toISOString() : undefined,
+        processedRows,
+        transferredBytes,
+        notes: archiveRunForm.notes.trim() || undefined,
+        errorMessage: archiveRunForm.errorMessage.trim() || undefined
       }
     });
   };
@@ -620,6 +1030,13 @@ const MaintenancePage: React.FC = () => {
                         className={`${tableActionButtonBase} border border-white/20 text-white`}
                       >
                         编辑
+                      </button>
+                      <button
+                        onClick={() => handleTriggerPlan(plan)}
+                        disabled={triggerBackupMutation.isPending}
+                        className={`${tableActionButtonBase} border border-emerald-400 text-emerald-100 disabled:opacity-40`}
+                      >
+                        立即执行
                       </button>
                       <button
                         onClick={() => handleToggleStatus(plan)}
@@ -1026,6 +1443,641 @@ const MaintenancePage: React.FC = () => {
     </div>
   );
 
+  const ArchiveSection = () => {
+    const policySelectOptions = archivePolicyOptions.length ? archivePolicyOptions : archivePolicies;
+
+    return (
+      <div className="space-y-8">
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="lg:col-span-2 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-white">归档策略</h3>
+                <p className="text-sm text-slate-400">配置长期数据归档策略、保留周期与目标范围</p>
+              </div>
+              <div className="text-xs text-slate-400">
+                共 {archivePolicyPagination.total} 条 · 第 {archivePolicyPagination.page}/{archivePolicyPagination.totalPages} 页
+              </div>
+            </div>
+
+            {archivePoliciesQuery.isLoading ? (
+              <div className="rounded-2xl border border-white/10 bg-slate-900/40 p-6 text-sm text-slate-300">加载策略中...</div>
+            ) : (
+              <>
+                <Table headers={["策略 / 表", "策略设置", "状态", "最近执行", "操作"]}>
+                  {archivePolicies.map((policy) => {
+                    const scopeText = policy.scope ? JSON.stringify(policy.scope) : "—";
+                    return (
+                      <tr key={policy.id}>
+                        <td className="px-4 py-3">
+                          <p className="text-base font-semibold text-white">{policy.name}</p>
+                          <p className="text-xs text-slate-400">{policy.tableName}</p>
+                          {policy.partitionField && <p className="text-xs text-slate-500">分区字段：{policy.partitionField}</p>}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-300">
+                          <p>
+                            {ARCHIVE_STRATEGY_LABELS[policy.strategy]} · 保留 {policy.retentionDays} 天
+                          </p>
+                          <p className="mt-1 break-all text-[11px] text-slate-500">Scope：{scopeText}</p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${PLAN_STATUS_COLORS[policy.status]}`}>
+                            {PLAN_STATUS_LABELS[policy.status]}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-300">
+                          <p>最近：{formatDateTime(policy.lastRunAt)}</p>
+                          <p>创建：{formatDateTime(policy.createdAt)}</p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-2 text-xs">
+                            <button onClick={() => startEditArchivePolicy(policy)} className={`${tableActionButtonBase} border border-white/20 text-white`}>
+                              编辑
+                            </button>
+                            <button
+                              onClick={() => handleTriggerArchive(policy)}
+                              disabled={triggerArchiveMutation.isPending}
+                              className={`${tableActionButtonBase} border border-emerald-400 text-emerald-100 disabled:opacity-40`}
+                            >
+                              立即执行
+                            </button>
+                            <button
+                              onClick={() => handleToggleArchiveStatus(policy)}
+                              disabled={archiveStatusMutation.isPending}
+                              className={`${tableActionButtonBase} bg-brand text-brand-foreground disabled:opacity-50`}
+                            >
+                              {policy.status === "ACTIVE" ? "暂停" : "启用"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!archivePolicies.length && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-6 text-center text-sm text-slate-400">
+                        暂无归档策略
+                      </td>
+                    </tr>
+                  )}
+                </Table>
+                <PaginationFooter meta={archivePolicyPagination} page={archivePolicyPage} onChange={setArchivePolicyPage} />
+              </>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold text-white">{editingArchivePolicyId ? "编辑归档策略" : "新增归档策略"}</h3>
+                  {editingArchivePolicyId && <p className="text-xs text-amber-300">正在编辑 {archivePolicyForm.name}</p>}
+                </div>
+                {editingArchivePolicyId && (
+                  <button
+                    onClick={() => {
+                      setEditingArchivePolicyId(null);
+                      setArchivePolicyForm(defaultArchivePolicyForm);
+                    }}
+                    className="text-xs text-amber-200 underline underline-offset-4"
+                  >
+                    取消编辑
+                  </button>
+                )}
+              </div>
+
+              <div className="mt-4 space-y-3">
+                <label className="text-sm text-slate-400">
+                  策略名称
+                  <input
+                    value={archivePolicyForm.name}
+                    onChange={(event) => setArchivePolicyForm((prev) => ({ ...prev, name: event.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                  />
+                </label>
+                <label className="text-sm text-slate-400">
+                  目标表名
+                  <input
+                    value={archivePolicyForm.tableName}
+                    onChange={(event) => setArchivePolicyForm((prev) => ({ ...prev, tableName: event.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                  />
+                </label>
+                <label className="text-sm text-slate-400">
+                  分区字段（可选）
+                  <input
+                    value={archivePolicyForm.partitionField}
+                    onChange={(event) => setArchivePolicyForm((prev) => ({ ...prev, partitionField: event.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                  />
+                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm text-slate-400">
+                    保留天数
+                    <input
+                      type="number"
+                      min={1}
+                      value={archivePolicyForm.retentionDays}
+                      onChange={(event) => setArchivePolicyForm((prev) => ({ ...prev, retentionDays: event.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                    />
+                  </label>
+                  <label className="text-sm text-slate-400">
+                    归档方式
+                    <select
+                      value={archivePolicyForm.strategy}
+                      onChange={(event) => setArchivePolicyForm((prev) => ({ ...prev, strategy: event.target.value as ArchiveStrategy }))}
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                    >
+                      {(Object.keys(ARCHIVE_STRATEGY_LABELS) as ArchiveStrategy[]).map((key) => (
+                        <option key={key} value={key}>
+                          {ARCHIVE_STRATEGY_LABELS[key]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="text-sm text-slate-400">
+                  策略状态
+                  <select
+                    value={archivePolicyForm.status}
+                    onChange={(event) => setArchivePolicyForm((prev) => ({ ...prev, status: event.target.value as MaintenancePlanStatus }))}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                  >
+                    {(Object.keys(PLAN_STATUS_LABELS) as MaintenancePlanStatus[]).map((key) => (
+                      <option key={key} value={key}>
+                        {PLAN_STATUS_LABELS[key]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm text-slate-400">
+                  Scope JSON（可选）
+                  <textarea
+                    value={archivePolicyForm.scope}
+                    onChange={(event) => setArchivePolicyForm((prev) => ({ ...prev, scope: event.target.value }))}
+                    rows={3}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                    placeholder='例如：{"communityId":"xxx"}'
+                  />
+                </label>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  onClick={handleSaveArchivePolicy}
+                  disabled={archivePolicyMutation.isPending}
+                  className="rounded-full bg-brand px-5 py-2 text-sm font-semibold text-brand-foreground disabled:opacity-50"
+                >
+                  {archivePolicyMutation.isPending ? "提交中..." : editingArchivePolicyId ? "保存策略" : "创建策略"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingArchivePolicyId(null);
+                    setArchivePolicyForm(defaultArchivePolicyForm);
+                  }}
+                  className="rounded-full border border-white/20 px-4 py-2 text-sm text-slate-200"
+                >
+                  重置
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="lg:col-span-2 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-white">归档执行记录</h3>
+                <p className="text-sm text-slate-400">记录每次归档处理进度与异常情况</p>
+              </div>
+              <div className="text-xs text-slate-400">
+                共 {archiveRunPagination.total} 条 · 第 {archiveRunPagination.page}/{archiveRunPagination.totalPages} 页
+              </div>
+            </div>
+
+            {archiveRunsQuery.isLoading ? (
+              <div className="rounded-2xl border border-white/10 bg-slate-900/40 p-6 text-sm text-slate-300">加载执行记录...</div>
+            ) : (
+              <>
+                <Table headers={["归档策略", "状态", "时间", "处理规模", "备注"]}>
+                  {archiveRuns.map((run) => (
+                    <tr key={run.id}>
+                      <td className="px-4 py-3">
+                        <p className="text-base font-semibold text-white">{run.policy?.name ?? "未知策略"}</p>
+                        <p className="text-xs text-slate-400">{run.policyId}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${RUN_STATUS_COLORS[run.status]}`}>
+                          {RUN_STATUS_LABELS[run.status]}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-300">
+                        <p>开始：{formatDateTime(run.startedAt)}</p>
+                        <p>结束：{formatDateTime(run.completedAt)}</p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-300">
+                        <p>行数：{typeof run.processedRows === "number" ? formatNumber(run.processedRows) : "—"}</p>
+                        <p>体量：{formatBytes(run.transferredBytes)}</p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-300">
+                        {run.errorMessage ? <span className="text-red-300">{run.errorMessage}</span> : run.notes || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                  {!archiveRuns.length && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-6 text-center text-sm text-slate-400">
+                        暂无执行记录
+                      </td>
+                    </tr>
+                  )}
+                </Table>
+                <PaginationFooter meta={archiveRunPagination} page={archiveRunPage} onChange={setArchiveRunPage} />
+              </>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-4">
+              <h3 className="text-lg font-semibold text-white">记录一次归档执行</h3>
+              <p className="text-sm text-slate-400">记录开始/结束时间、处理行数与备注</p>
+
+              <div className="mt-4 space-y-3">
+                <label className="text-sm text-slate-400">
+                  归档策略
+                  <select
+                    value={archiveRunForm.policyId}
+                    onChange={(event) => setArchiveRunForm((prev) => ({ ...prev, policyId: event.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                  >
+                    <option value="">请选择策略</option>
+                    {policySelectOptions.map((policy) => (
+                      <option key={policy.id} value={policy.id}>
+                        {policy.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="text-sm text-slate-400">
+                  执行状态
+                  <select
+                    value={archiveRunForm.status}
+                    onChange={(event) => setArchiveRunForm((prev) => ({ ...prev, status: event.target.value as MaintenanceRunStatus }))}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                  >
+                    {(Object.keys(RUN_STATUS_LABELS) as MaintenanceRunStatus[]).map((key) => (
+                      <option key={key} value={key}>
+                        {RUN_STATUS_LABELS[key]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm text-slate-400">
+                    开始时间
+                    <input
+                      type="datetime-local"
+                      value={archiveRunForm.startedAt}
+                      onChange={(event) => setArchiveRunForm((prev) => ({ ...prev, startedAt: event.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                    />
+                  </label>
+                  <label className="text-sm text-slate-400">
+                    结束时间
+                    <input
+                      type="datetime-local"
+                      value={archiveRunForm.completedAt}
+                      onChange={(event) => setArchiveRunForm((prev) => ({ ...prev, completedAt: event.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm text-slate-400">
+                    处理行数
+                    <input
+                      type="number"
+                      min={0}
+                      value={archiveRunForm.processedRows}
+                      onChange={(event) => setArchiveRunForm((prev) => ({ ...prev, processedRows: event.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                    />
+                  </label>
+                  <label className="text-sm text-slate-400">
+                    传输字节
+                    <input
+                      type="number"
+                      min={0}
+                      value={archiveRunForm.transferredBytes}
+                      onChange={(event) => setArchiveRunForm((prev) => ({ ...prev, transferredBytes: event.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                    />
+                  </label>
+                </div>
+
+                <label className="text-sm text-slate-400">
+                  备注
+                  <textarea
+                    value={archiveRunForm.notes}
+                    onChange={(event) => setArchiveRunForm((prev) => ({ ...prev, notes: event.target.value }))}
+                    rows={2}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                  />
+                </label>
+                <label className="text-sm text-slate-400">
+                  错误信息（可选）
+                  <textarea
+                    value={archiveRunForm.errorMessage}
+                    onChange={(event) => setArchiveRunForm((prev) => ({ ...prev, errorMessage: event.target.value }))}
+                    rows={2}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  onClick={handleRecordArchiveRun}
+                  disabled={archiveRunMutation.isPending}
+                  className="rounded-full bg-brand px-5 py-2 text-sm font-semibold text-brand-foreground disabled:opacity-50"
+                >
+                  {archiveRunMutation.isPending ? "提交中..." : "记录归档执行"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArchiveRunForm((prev) => ({ ...defaultArchiveRunForm, policyId: prev.policyId }))}
+                  className="rounded-full border border-white/20 px-4 py-2 text-sm text-slate-200"
+                >
+                  重置
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const IndexSection = () => (
+    <div className="space-y-6 rounded-2xl border border-white/10 bg-slate-900/30 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xl font-semibold text-white">索引诊断</h3>
+          <p className="text-sm text-slate-400">查看缺失或冗余索引，快速计划/忽略问题</p>
+        </div>
+        <div className="text-xs text-slate-400">
+          共 {indexPagination.total} 条 · 第 {indexPagination.page}/{indexPagination.totalPages} 页
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-4">
+        <div className="grid gap-4 md:grid-cols-4">
+          <label className="text-sm text-slate-400">
+            表名
+            <input
+              value={indexFilterForm.tableName}
+              onChange={(event) => setIndexFilterForm((prev) => ({ ...prev, tableName: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+              placeholder="users / orders ..."
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            问题类型
+            <select
+              value={indexFilterForm.issueType}
+              onChange={(event) => setIndexFilterForm((prev) => ({ ...prev, issueType: event.target.value as IndexFilterState["issueType"] }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            >
+              <option value="">全部</option>
+              {(Object.keys(INDEX_ISSUE_LABELS) as IndexInsight["issueType"][]).map((key) => (
+                <option key={key} value={key}>
+                  {INDEX_ISSUE_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm text-slate-400">
+            状态
+            <select
+              value={indexFilterForm.status}
+              onChange={(event) => setIndexFilterForm((prev) => ({ ...prev, status: event.target.value as IndexFilterState["status"] }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            >
+              <option value="">全部</option>
+              {(Object.keys(INDEX_STATUS_LABELS) as IndexInsight["status"][]).map((key) => (
+                <option key={key} value={key}>
+                  {INDEX_STATUS_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex items-end gap-2">
+            <button onClick={handleApplyIndexFilters} className="flex-1 rounded-full bg-brand px-4 py-2 text-sm font-semibold text-brand-foreground">
+              查询
+            </button>
+            <button onClick={handleResetIndexFilters} className="rounded-full border border-white/20 px-4 py-2 text-sm text-slate-200">
+              重置
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {indexInsightsQuery.isLoading ? (
+        <div className="rounded-2xl border border-white/10 bg-slate-900/40 p-6 text-sm text-slate-300">加载索引诊断...</div>
+      ) : (
+        <>
+          <Table headers={["表 / 索引", "问题 / 建议", "状态", "时间", "操作"]}>
+            {indexInsights.map((insight) => (
+              <tr key={insight.id}>
+                <td className="px-4 py-3">
+                  <p className="text-base font-semibold text-white">{insight.tableName}</p>
+                  <p className="text-xs text-slate-400">{insight.indexName || "未指定索引"}</p>
+                  <p className="text-xs text-amber-300">影响评分：{insight.impactScore.toFixed(1)}</p>
+                </td>
+                <td className="px-4 py-3 text-sm text-slate-200">
+                  <p className="font-medium">{INDEX_ISSUE_LABELS[insight.issueType]}</p>
+                  <p className="text-xs text-slate-400">{insight.recommendation}</p>
+                  {insight.notes && <p className="mt-1 text-xs text-slate-500">备注：{insight.notes}</p>}
+                </td>
+                <td className="px-4 py-3">
+                  <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${INDEX_STATUS_COLORS[insight.status]}`}>
+                    {INDEX_STATUS_LABELS[insight.status]}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-xs text-slate-300">
+                  <p>检测：{formatDateTime(insight.detectedAt)}</p>
+                  <p>处理：{formatDateTime(insight.resolvedAt)}</p>
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    <button
+                      onClick={() => handleUpdateIndexStatus(insight, "COMPLETED")}
+                      disabled={indexStatusMutation.isPending || insight.status === "COMPLETED"}
+                      className={`${tableActionButtonBase} border border-white/20 text-white disabled:opacity-40`}
+                    >
+                      标记完成
+                    </button>
+                    <button
+                      onClick={() => handleUpdateIndexStatus(insight, "IGNORED")}
+                      disabled={indexStatusMutation.isPending || insight.status === "IGNORED"}
+                      className={`${tableActionButtonBase} bg-slate-800 text-slate-200 disabled:opacity-40`}
+                    >
+                      忽略
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {!indexInsights.length && (
+              <tr>
+                <td colSpan={5} className="px-4 py-6 text-center text-sm text-slate-400">
+                  暂无索引诊断记录
+                </td>
+              </tr>
+            )}
+          </Table>
+          <PaginationFooter meta={indexPagination} page={indexPage} onChange={setIndexPage} />
+        </>
+      )}
+    </div>
+  );
+
+  const AuditSection = () => (
+    <div className="space-y-6 rounded-2xl border border-white/10 bg-slate-900/30 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xl font-semibold text-white">审计日志</h3>
+          <p className="text-sm text-slate-400">记录关键资源的操作轨迹，支持条件筛选</p>
+        </div>
+        <div className="text-xs text-slate-400">
+          共 {auditPagination.total} 条 · 第 {auditPagination.page}/{auditPagination.totalPages} 页
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-4">
+        <div className="grid gap-4 md:grid-cols-4">
+          <label className="text-sm text-slate-400">
+            资源
+            <input
+              value={auditFilterForm.resource}
+              onChange={(event) => setAuditFilterForm((prev) => ({ ...prev, resource: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+              placeholder="maintenance:backup-plan"
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            动作
+            <input
+              value={auditFilterForm.action}
+              onChange={(event) => setAuditFilterForm((prev) => ({ ...prev, action: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+              placeholder="Create / Update ..."
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            开始时间
+            <input
+              type="datetime-local"
+              value={auditFilterForm.start}
+              onChange={(event) => setAuditFilterForm((prev) => ({ ...prev, start: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            结束时间
+            <input
+              type="datetime-local"
+              value={auditFilterForm.end}
+              onChange={(event) => setAuditFilterForm((prev) => ({ ...prev, end: event.target.value }))}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+            />
+          </label>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button onClick={handleApplyAuditFilters} className="rounded-full bg-brand px-4 py-2 text-sm font-semibold text-brand-foreground">
+            查询
+          </button>
+          <button onClick={handleResetAuditFilters} className="rounded-full border border-white/20 px-4 py-2 text-sm text-slate-200">
+            重置
+          </button>
+        </div>
+      </div>
+
+      {auditEventsQuery.isLoading ? (
+        <div className="rounded-2xl border border-white/10 bg-slate-900/40 p-6 text-sm text-slate-300">加载审计日志...</div>
+      ) : (
+        <>
+          <Table headers={["资源 / 动作", "操作者", "时间 / IP", "详情"]}>
+            {auditEvents.map((event) => (
+              <tr key={event.id}>
+                <td className="px-4 py-3 text-sm text-slate-200">
+                  <p className="font-semibold text-white">{event.resource}</p>
+                  <p className="text-xs text-slate-400">{event.action}</p>
+                </td>
+                <td className="px-4 py-3 text-sm text-slate-200">
+                  <p>{event.actorName || "系统"}</p>
+                  <p className="text-xs text-slate-400">{event.actorRole || "-"} · {event.actorId || "匿名"}</p>
+                </td>
+                <td className="px-4 py-3 text-xs text-slate-300">
+                  <p>{formatDateTime(event.createdAt)}</p>
+                  <p className="text-slate-500">{event.ipAddress || "未知 IP"}</p>
+                </td>
+                <td className="px-4 py-3 text-xs text-slate-300">
+                  {event.resourceId && <p>ID：{event.resourceId}</p>}
+                  {event.userAgent && <p className="truncate text-slate-500">UA：{event.userAgent}</p>}
+                </td>
+              </tr>
+            ))}
+            {!auditEvents.length && (
+              <tr>
+                <td colSpan={4} className="px-4 py-6 text-center text-sm text-slate-400">
+                  暂无审计日志
+                </td>
+              </tr>
+            )}
+          </Table>
+          <PaginationFooter meta={auditPagination} page={auditPage} onChange={setAuditPage} />
+        </>
+      )}
+    </div>
+  );
+
+  const handleApplyIndexFilters = () => {
+    setIndexFilters(indexFilterForm);
+    setIndexPage(1);
+  };
+
+  const handleResetIndexFilters = () => {
+    setIndexFilterForm(defaultIndexFilter);
+    setIndexFilters(defaultIndexFilter);
+    setIndexPage(1);
+  };
+
+  const handleUpdateIndexStatus = (insight: IndexInsight, next: IndexInsight["status"]) => {
+    if (insight.status === next) return;
+    indexStatusMutation.mutate({ id: insight.id, body: { status: next } });
+  };
+
+  const handleApplyAuditFilters = () => {
+    if (auditFilterForm.start && auditFilterForm.end && auditFilterForm.start > auditFilterForm.end) {
+      toast.error("结束时间需晚于开始时间");
+      return;
+    }
+    setAuditFilters(auditFilterForm);
+    setAuditPage(1);
+  };
+
+  const handleResetAuditFilters = () => {
+    setAuditFilterForm(defaultAuditFilter);
+    setAuditFilters(defaultAuditFilter);
+    setAuditPage(1);
+  };
+
   return (
     <div className="p-6">
       <div className="mb-6">
@@ -1041,6 +2093,9 @@ const MaintenancePage: React.FC = () => {
             { key: "overview", label: "总览" },
             { key: "plans", label: "备份计划" },
             { key: "runs", label: "执行记录" },
+            { key: "archive", label: "归档策略" },
+            { key: "index", label: "索引诊断" },
+            { key: "audit", label: "审计日志" },
             { key: "schema", label: "Schema 变更" }
           ].map((tab) => (
             <button
@@ -1065,13 +2120,12 @@ const MaintenancePage: React.FC = () => {
           </p>
           <div className="space-y-3 rounded-xl border border-white/10 bg-slate-900/60 p-4 text-sm text-slate-200">
             <h4 className="text-base font-semibold text-white">使用说明</h4>
-            <ol className="list-decimal space-y-1 pl-5 text-slate-300">
-              <li>在「备份计划」标签创建计划：依次填写名称、备份类型、调度 CRON、保留天数以及存储位置，保存后默认启用。</li>
-              <li>计划保存后可随时调整状态（启用/暂停）或下一次执行时间，右侧操作按钮会同步刷新统计卡片。</li>
-              <li>在「执行记录」标签为某个计划补录一次执行：选择计划、输入开始/结束时间、状态、大小和产物地址后提交。</li>
-              <li>「Schema 变更」用于登记版本、脚本路径、校验值与审批记录，方便追溯每次结构调整。</li>
-              <li>所有表格都支持分页，右下角可以切换页码；完成新增或编辑后会自动刷新对应列表。</li>
-            </ol>
+            <ol className="list-decimal space-y-1 pl-5 text-slate-300">              <li>「备份计划」用于创建/编辑计划，设置调度 CRON、保留天数及存储位置，如需临时校验可点击“立即执行”触发一次备份并刷新总览。</li>
+              <li>「执行记录」展示各计划运行情况，也可补录一次执行，填写开始/结束时间、状态、产物与校验信息后提交。</li>
+              <li>「归档策略」维护长期数据策略及 Scope 条件，右侧同样提供“立即执行”按钮，并在下方记录每次归档详情。</li>
+              <li>「索引诊断」支持按表名/问题类型/状态筛选，针对每条诊断可“标记完成”或“忽略”，便于跟踪优化进度。</li>
+              <li>「审计日志」可按资源、动作或时间区间检索关键操作，帮助审计人员快速定位责任人、IP 与 User-Agent。</li>
+              <li>「Schema 变更」登记版本、脚本路径、校验值与审批信息，尤其对破坏性变更需记录执行人与时间以便追溯。</li>            </ol>
             <div className="rounded-xl border border-dashed border-white/20 bg-slate-900/50 p-3 text-xs leading-relaxed text-slate-300 md:text-sm">
               <p className="text-sm font-semibold text-white">CRON 调度规则是什么？</p>
               <p className="mt-1">
@@ -1094,6 +2148,9 @@ const MaintenancePage: React.FC = () => {
       )}
       {activeTab === "plans" && <BackupPlansSection />}
       {activeTab === "runs" && <RunsSection />}
+      {activeTab === "archive" && <ArchiveSection />}
+      {activeTab === "index" && <IndexSection />}
+      {activeTab === "audit" && <AuditSection />}
       {activeTab === "schema" && (
         <div className="space-y-4 rounded-2xl border border-white/10 bg-slate-900/30 p-4">
           {schemaQuery.isLoading ? (
