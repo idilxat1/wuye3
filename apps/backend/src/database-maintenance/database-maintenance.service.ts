@@ -293,13 +293,23 @@ export class DatabaseMaintenanceService {
   }
 
   createSchemaChange(dto: CreateSchemaChangeDto) {
-    return this.prisma.schemaChange.create({ data: dto });
+    const { appliedAt, ...rest } = dto;
+    return this.prisma.schemaChange.create({
+      data: {
+        ...rest,
+        appliedAt: appliedAt ? new Date(appliedAt) : undefined
+      }
+    });
   }
 
   updateSchemaChange(id: string, dto: UpdateSchemaChangeDto) {
+    const { appliedAt, ...rest } = dto;
     return this.prisma.schemaChange.update({
       where: { id },
-      data: dto
+      data: {
+        ...rest,
+        appliedAt: appliedAt ? new Date(appliedAt) : undefined
+      }
     });
   }
 

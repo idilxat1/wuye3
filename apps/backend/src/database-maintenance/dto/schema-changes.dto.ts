@@ -36,6 +36,18 @@ export class CreateSchemaChangeDto {
   @IsBoolean()
   @IsOptional()
   breaking?: boolean;
+
+  @IsString()
+  @IsOptional()
+  appliedBy?: string;
+
+  @IsDateString()
+  @IsOptional()
+  appliedAt?: string;
+
+  @IsString()
+  @IsOptional()
+  reviewNotes?: string;
 }
 
 export class UpdateSchemaChangeDto extends PartialType(CreateSchemaChangeDto) {}
