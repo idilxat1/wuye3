@@ -13,6 +13,15 @@ pnpm dev:frontend
 pnpm dev:backend
 ```
 
+### 如何运行整套系统
+1. **准备环境变量**：复制 `apps/backend/.env.example`（如存在）到 `.env` 并填写数据库连接（本地默认 PostgreSQL `postgres://postgres:postgres@127.0.0.1:5432/mydb`）。  
+2. **安装依赖**：在仓库根目录执行 `pnpm install`，会同时安装前后端及共享包的依赖。  
+3. **初始化数据库**：进入 `apps/backend`，运行 `pnpm exec npx prisma migrate reset --force`，自动重建 schema 并执行 `prisma/seed.ts`，生成默认管理员账号。  
+4. **启动后端**：在 `apps/backend` 运行 `pnpm dev:backend`（或 `pnpm start:dev`），NestJS API 默认监听 `http://localhost:3000`，REST 路由前缀为 `/api/v1`。  
+5. **启动前端**：在根目录执行 `pnpm dev:frontend`（Vite），访问 `http://localhost:5173`，使用种子数据中的 `idilxat / Ds200604` 登录。  
+6. **常见运维**：若数据库字段或 Prisma Client 有更新，重复步骤 3；如需构建生产包，可分别运行 `pnpm build:backend`、`pnpm build:frontend`（或 `pnpm build` 聚合命令），再将 `apps/backend/dist`、`apps/frontend/dist` 部署到目标环境。  
+7. **故障排查**：后端控制台输出会写入 `error.txt`（本地约定），UI 中维护页对应 `http://localhost:5173/maintenance`，若出现字段缺失等错误，重新执行迁移即可。
+
 Common scripts:
 - `pnpm lint`
 - `pnpm test`
