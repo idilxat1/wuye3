@@ -384,10 +384,12 @@ export class DatabaseMaintenanceService {
   }
 
   async recordDataQualityViolation(ruleId: string, dto: RecordDataQualityViolationDto) {
+    const { sample, ...rest } = dto;
     const violation = await this.prisma.dataQualityViolation.create({
       data: {
-        ...dto,
-        ruleId
+        ...rest,
+        ruleId,
+        ...(sample !== undefined ? { sample: this.toJsonValue(sample) } : {})
       }
     });
 
@@ -439,13 +441,23 @@ export class DatabaseMaintenanceService {
   }
 
   createArchivePolicy(dto: CreateArchivePolicyDto) {
-    return this.prisma.archivePolicy.create({ data: dto });
+    const { scope, ...rest } = dto;
+    return this.prisma.archivePolicy.create({
+      data: {
+        ...rest,
+        ...(scope !== undefined ? { scope: this.toJsonValue(scope) } : {})
+      }
+    });
   }
 
   updateArchivePolicy(id: string, dto: UpdateArchivePolicyDto) {
+    const { scope, ...rest } = dto;
     return this.prisma.archivePolicy.update({
       where: { id },
-      data: dto
+      data: {
+        ...rest,
+        ...(scope !== undefined ? { scope: this.toJsonValue(scope) } : {})
+      }
     });
   }
 
@@ -549,8 +561,13 @@ export class DatabaseMaintenanceService {
   }
 
   recordAuditEvent(dto: RecordAuditEventDto) {
+    const { beforeData, afterData, ...rest } = dto;
     return this.prisma.auditEvent.create({
-      data: dto
+      data: {
+        ...rest,
+        ...(beforeData !== undefined ? { beforeData: this.toJsonValue(beforeData) } : {}),
+        ...(afterData !== undefined ? { afterData: this.toJsonValue(afterData) } : {})
+      }
     });
   }
 
@@ -561,5 +578,9 @@ export class DatabaseMaintenanceService {
       size,
       totalPages: Math.ceil(total / size) || 1
     };
+  }
+
+  private toJsonValue(value: Record<string, unknown>) {
+    return value as Prisma.InputJsonValue;
   }
 }

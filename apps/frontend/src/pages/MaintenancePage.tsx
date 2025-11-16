@@ -68,6 +68,20 @@ type MaintenanceOverview = {
   };
 };
 
+type SchemaChange = {
+  id: string;
+  version: string;
+  description: string;
+  status: "PROPOSED" | "APPROVED" | "APPLIED" | "ROLLEDBACK" | "REJECTED";
+  breaking?: boolean | null;
+  scriptPath?: string | null;
+  checksum?: string | null;
+  appliedBy?: string | null;
+  appliedAt?: string | null;
+  reviewNotes?: string | null;
+  createdAt?: string | null;
+};
+
 type PaginatedResponse<T> = {
   data: T[];
   meta: {
@@ -102,6 +116,18 @@ type RunFormState = {
   nextRunAt: string;
 };
 
+type SchemaFormState = {
+  version: string;
+  description: string;
+  scriptPath: string;
+  checksum: string;
+  status: SchemaChange["status"];
+  breaking: boolean;
+  appliedBy: string;
+  appliedAt: string;
+  reviewNotes: string;
+};
+
 const PAGE_SIZE = 10;
 
 const PLAN_STATUS_LABELS: Record<MaintenancePlanStatus, string> = {
@@ -134,6 +160,14 @@ const BACKUP_TYPE_LABELS: Record<BackupType, string> = {
   FULL: "全量",
   INCREMENTAL: "增量",
   SNAPSHOT: "快照"
+};
+
+const SCHEMA_STATUS_LABELS: Record<SchemaChange["status"], string> = {
+  PROPOSED: "已提议",
+  APPROVED: "已审批",
+  APPLIED: "已应用",
+  ROLLEDBACK: "已回滚",
+  REJECTED: "已拒绝"
 };
 
 const formatDateTime = (value?: string | Date | null) => {
@@ -173,6 +207,48 @@ const formatDuration = (ms?: number | null) => {
   return `${hours}小时${remainMin ? `${remainMin}分` : ""}`;
 };
 
+type PaginationFooterProps = {
+  meta: PaginatedResponse<unknown>["meta"];
+  page: number;
+  onChange: (page: number) => void;
+};
+
+const PaginationFooter: React.FC<PaginationFooterProps> = ({ meta, page, onChange }) => {
+  const totalPages = Math.max(meta.totalPages, 1);
+  const canPrev = page > 1;
+  const canNext = page < totalPages;
+  const startItem = meta.total === 0 ? 0 : (page - 1) * meta.size + 1;
+  const endItem = meta.total === 0 ? 0 : Math.min(page * meta.size, meta.total);
+  const rangeLabel = meta.total === 0 ? "0" : `${startItem}-${endItem}`;
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300 md:text-sm">
+      <p>
+        共 {meta.total} 条记录，当前显示 {rangeLabel}
+      </p>
+      <div className="flex items-center gap-2">
+        <button
+          onClick={() => canPrev && onChange(page - 1)}
+          disabled={!canPrev}
+          className="rounded-full border border-white/20 px-3 py-1 text-xs text-white transition hover:border-white/40 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          上一页
+        </button>
+        <span className="text-slate-400">
+          第 {Math.min(page, totalPages)} / {totalPages} 页
+        </span>
+        <button
+          onClick={() => canNext && onChange(page + 1)}
+          disabled={!canNext}
+          className="rounded-full border border-white/20 px-3 py-1 text-xs text-white transition hover:border-white/40 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          下一页
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const defaultPlanForm: PlanFormState = {
   name: "",
   type: "FULL",
@@ -197,14 +273,29 @@ const defaultRunForm: RunFormState = {
   nextRunAt: ""
 };
 
+const defaultSchemaForm: SchemaFormState = {
+  version: "",
+  description: "",
+  scriptPath: "",
+  checksum: "",
+  status: "PROPOSED",
+  breaking: false,
+  appliedBy: "",
+  appliedAt: "",
+  reviewNotes: ""
+};
+
 const MaintenancePage: React.FC = () => {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"overview" | "plans" | "runs">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "plans" | "runs" | "schema">("overview");
   const [planPage, setPlanPage] = useState(1);
   const [runsPage, setRunsPage] = useState(1);
   const [planForm, setPlanForm] = useState<PlanFormState>(defaultPlanForm);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [runForm, setRunForm] = useState<RunFormState>(defaultRunForm);
+  const [schemaPage, setSchemaPage] = useState(1);
+  const [schemaForm, setSchemaForm] = useState<SchemaFormState>(defaultSchemaForm);
+  const [editingSchemaId, setEditingSchemaId] = useState<string | null>(null);
 
   const overviewQuery = useQuery<MaintenanceOverview>({
     queryKey: ["maintenance", "overview"],
@@ -247,6 +338,18 @@ const MaintenancePage: React.FC = () => {
     }
   }, [firstPlanId, runForm.planId]);
 
+  const schemaQuery = useQuery<PaginatedResponse<SchemaChange>>({
+    queryKey: ["maintenance", "schema", schemaPage],
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<SchemaChange>>("/maintenance/schema-changes", {
+        params: { page: schemaPage, size: PAGE_SIZE }
+      });
+      return res.data;
+    }
+  });
+  const schemaRows = schemaQuery.data?.data ?? [];
+  const schemaPagination = schemaQuery.data?.meta ?? { page: 1, totalPages: 1, total: 0, size: PAGE_SIZE };
+
   const planMutation = useMutation({
     mutationFn: async ({ id, body }: { id?: string; body: Record<string, unknown> }) => {
       if (id) {
@@ -280,6 +383,23 @@ const MaintenancePage: React.FC = () => {
       setRunForm((prev) => ({ ...defaultRunForm, planId: prev.planId }));
     },
     onError: () => toast.error("记录失败，请稍后重试")
+  });
+
+  const schemaMutation = useMutation({
+    mutationFn: async ({ id, body }: { id?: string; body: Record<string, unknown> }) => {
+      if (id) {
+        await api.put(`/maintenance/schema-changes/${id}`, body);
+      } else {
+        await api.post("/maintenance/schema-changes", body);
+      }
+    },
+    onSuccess: () => {
+      toast.success("Schema 变更已保存");
+      queryClient.invalidateQueries({ queryKey: ["maintenance", "schema"] });
+      setSchemaForm(defaultSchemaForm);
+      setEditingSchemaId(null);
+    },
+    onError: () => toast.error("保存失败，请稍后重试")
   });
 
   const totalPendingChanges = useMemo(() => {
@@ -344,6 +464,27 @@ const MaintenancePage: React.FC = () => {
         checksum: runForm.checksum.trim() || undefined,
         failureReason: runForm.failureReason.trim() || undefined,
         nextRunAt: runForm.nextRunAt ? new Date(runForm.nextRunAt).toISOString() : undefined
+      }
+    });
+  };
+
+  const handleSaveSchema = () => {
+    if (!schemaForm.version.trim() || !schemaForm.description.trim()) {
+      toast.error("请填写版本和描述");
+      return;
+    }
+    schemaMutation.mutate({
+      id: editingSchemaId ?? undefined,
+      body: {
+        version: schemaForm.version.trim(),
+        description: schemaForm.description.trim(),
+        scriptPath: schemaForm.scriptPath.trim() || undefined,
+        checksum: schemaForm.checksum.trim() || undefined,
+        status: schemaForm.status,
+        breaking: schemaForm.breaking,
+        appliedBy: schemaForm.appliedBy.trim() || undefined,
+        appliedAt: schemaForm.appliedAt ? new Date(schemaForm.appliedAt).toISOString() : undefined,
+        reviewNotes: schemaForm.reviewNotes.trim() || undefined
       }
     });
   };
@@ -899,7 +1040,8 @@ const MaintenancePage: React.FC = () => {
           {[
             { key: "overview", label: "总览" },
             { key: "plans", label: "备份计划" },
-            { key: "runs", label: "执行记录" }
+            { key: "runs", label: "执行记录" },
+            { key: "schema", label: "Schema 变更" }
           ].map((tab) => (
             <button
               key={tab.key}
@@ -919,22 +1061,214 @@ const MaintenancePage: React.FC = () => {
       {activeTab === "overview" && (
         <div className="space-y-4 rounded-2xl border border-white/10 bg-slate-900/30 p-6">
           <p className="text-sm text-slate-300">
-            通过数据库备份、归档、数据质量与审计信息掌控近期运行情况。切换上方标签可维护计划与记录。
+            通过数据库备份、归档、数据质量与审计信息掌控近期运行状态。切换上方标签即可维护计划、记录执行以及登记 Schema 变更。
           </p>
-          <div className="space-y-2 rounded-xl border border-white/10 bg-slate-900/60 p-4 text-sm text-slate-200">
+          <div className="space-y-3 rounded-xl border border-white/10 bg-slate-900/60 p-4 text-sm text-slate-200">
             <h4 className="text-base font-semibold text-white">使用说明</h4>
             <ol className="list-decimal space-y-1 pl-5 text-slate-300">
-              <li>在“备份计划”标签创建计划：填写名称、调度 CRON、保留天数、存储位置，保存后默认启用。</li>
-              <li>调度 CRON 说明（分 时 日 月 周）：例如 <code className="rounded bg-white/10 px-1 py-0.5 text-xs text-white">0 2 * * *</code> 每天 02:00，<code className="rounded bg-white/10 px-1 py-0.5 text-xs text-white">0 */6 * * *</code> 每 6 小时一次，<code className="rounded bg-white/10 px-1 py-0.5 text-xs text-white">0 3 * * 1</code> 每周一 03:00。</li>
-              <li>如有需要可切换计划状态（启用/暂停），或修改计划信息后保存。</li>
-              <li>在“执行记录”标签为某个计划录入一次执行：选择计划、填开始/结束时间、状态、产出大小和校验信息，提交后会刷新列表和总览。</li>
-              <li>列表支持分页，右上角显示当前页与总数；修改或提交后会自动刷新数据。</li>
+              <li>在「备份计划」标签创建计划：依次填写名称、备份类型、调度 CRON、保留天数以及存储位置，保存后默认启用。</li>
+              <li>计划保存后可随时调整状态（启用/暂停）或下一次执行时间，右侧操作按钮会同步刷新统计卡片。</li>
+              <li>在「执行记录」标签为某个计划补录一次执行：选择计划、输入开始/结束时间、状态、大小和产物地址后提交。</li>
+              <li>「Schema 变更」用于登记版本、脚本路径、校验值与审批记录，方便追溯每次结构调整。</li>
+              <li>所有表格都支持分页，右下角可以切换页码；完成新增或编辑后会自动刷新对应列表。</li>
             </ol>
+            <div className="rounded-xl border border-dashed border-white/20 bg-slate-900/50 p-3 text-xs leading-relaxed text-slate-300 md:text-sm">
+              <p className="text-sm font-semibold text-white">CRON 调度规则是什么？</p>
+              <p className="mt-1">
+                CRON 是一种基于文本的时间表达式，本页采用 5 段格式（分钟 时 日 月 星期），通过不同的数字或通配符组合描述执行频率。
+              </p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                <li>第 1 段「分钟」范围 0-59；第 2 段「小时」范围 0-23。</li>
+                <li>第 3 段「日」范围 1-31；第 4 段「月」范围 1-12。</li>
+                <li>第 5 段「星期」范围 0-6（0 或 7 表示周日）。星号 * 表示任意取值，/ 表示步长。</li>
+              </ul>
+              <p className="mt-2">常用示例：</p>
+              <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-slate-200 md:text-xs">
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-white">0 2 * * * → 每天 02:00 执行</span>
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-white">0 */6 * * * → 每 6 小时执行一次</span>
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-white">0 3 * * 1 → 每周一 03:00 执行</span>
+              </div>
+            </div>
           </div>
         </div>
       )}
       {activeTab === "plans" && <BackupPlansSection />}
       {activeTab === "runs" && <RunsSection />}
+      {activeTab === "schema" && (
+        <div className="space-y-4 rounded-2xl border border-white/10 bg-slate-900/30 p-4">
+          {schemaQuery.isLoading ? (
+            <div className="rounded-2xl border border-white/10 bg-slate-900/40 p-6 text-sm text-slate-300">加载中...</div>
+          ) : (
+            <>
+              <Table headers={["版本 / 描述", "状态", "脚本 / 校验", "时间", "操作"]}>
+                {schemaRows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="px-4 py-3 text-white">
+                      <p className="font-semibold">{row.version}</p>
+                      <p className="text-xs text-slate-400">{row.description}</p>
+                      {row.breaking && <p className="text-xs text-amber-300">破坏性变更</p>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-white">{SCHEMA_STATUS_LABELS[row.status]}</span>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-300">
+                      <p>脚本：{row.scriptPath || "—"}</p>
+                      <p>校验：{row.checksum || "—"}</p>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-300">
+                      <p>创建：{formatDateTime(row.createdAt)}</p>
+                      <p>应用：{formatDateTime(row.appliedAt)}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        onClick={() => {
+                          setEditingSchemaId(row.id);
+                          setSchemaForm({
+                            version: row.version,
+                            description: row.description,
+                            scriptPath: row.scriptPath ?? "",
+                            checksum: row.checksum ?? "",
+                            status: row.status,
+                            breaking: !!row.breaking,
+                            appliedBy: row.appliedBy ?? "",
+                            appliedAt: row.appliedAt ? row.appliedAt.slice(0, 16) : "",
+                            reviewNotes: row.reviewNotes ?? ""
+                          });
+                        }}
+                        className={`${tableActionButtonBase} border border-white/20 text-white`}
+                      >
+                        编辑
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!schemaRows.length && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-sm text-slate-400">
+                      暂无记录
+                    </td>
+                  </tr>
+                )}
+              </Table>
+              <PaginationFooter meta={schemaPagination} page={schemaPage} onChange={setSchemaPage} />
+            </>
+          )}
+
+          <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-white">{editingSchemaId ? "编辑 Schema 变更" : "新增 Schema 变更"}</h3>
+              {editingSchemaId && (
+                <button
+                  onClick={() => {
+                    setEditingSchemaId(null);
+                    setSchemaForm(defaultSchemaForm);
+                  }}
+                  className="text-xs text-amber-200 underline underline-offset-4"
+                >
+                  取消编辑
+                </button>
+              )}
+            </div>
+            <div className="mt-3 grid gap-4 md:grid-cols-2">
+              <label className="text-sm text-slate-300">
+                版本
+                <input
+                  value={schemaForm.version}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, version: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                />
+              </label>
+              <label className="text-sm text-slate-300">
+                状态
+                <select
+                  value={schemaForm.status}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, status: e.target.value as SchemaChange["status"] }))}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                >
+                  {(Object.keys(SCHEMA_STATUS_LABELS) as SchemaChange["status"][]).map((status) => (
+                    <option key={status} value={status}>
+                      {SCHEMA_STATUS_LABELS[status]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm text-slate-300 md:col-span-2">
+                描述
+                <textarea
+                  value={schemaForm.description}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, description: e.target.value }))}
+                  rows={2}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                />
+              </label>
+              <label className="text-sm text-slate-300">
+                脚本路径
+                <input
+                  value={schemaForm.scriptPath}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, scriptPath: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                />
+              </label>
+              <label className="text-sm text-slate-300">
+                校验和
+                <input
+                  value={schemaForm.checksum}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, checksum: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={schemaForm.breaking}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, breaking: e.target.checked }))}
+                  className="h-4 w-4 rounded border-white/20 bg-slate-800"
+                />
+                破坏性变更
+              </label>
+              <label className="text-sm text-slate-300">
+                审批/执行人
+                <input
+                  value={schemaForm.appliedBy}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, appliedBy: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                />
+              </label>
+              <label className="text-sm text-slate-300">
+                应用时间
+                <input
+                  type="datetime-local"
+                  value={schemaForm.appliedAt}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, appliedAt: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                />
+              </label>
+              <label className="text-sm text-slate-300 md:col-span-2">
+                审批备注
+                <input
+                  value={schemaForm.reviewNotes}
+                  onChange={(e) => setSchemaForm((prev) => ({ ...prev, reviewNotes: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none"
+                />
+              </label>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button onClick={handleSaveSchema} className="rounded-full bg-brand px-5 py-2 text-sm font-semibold text-brand-foreground">
+                {editingSchemaId ? "保存修改" : "创建记录"}
+              </button>
+              <button
+                onClick={() => {
+                  setEditingSchemaId(null);
+                  setSchemaForm(defaultSchemaForm);
+                }}
+                className="rounded-full border border-white/20 px-4 py-2 text-sm text-slate-200"
+              >
+                重置
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
