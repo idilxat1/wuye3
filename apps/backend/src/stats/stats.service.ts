@@ -8,6 +8,11 @@ const ACTIVE_RECTIFICATION_STATUSES: RectificationStatus[] = [
   RectificationStatus.REPORTED
 ];
 
+type DateRange = {
+  start?: Date;
+  end?: Date;
+};
+
 type AlertSample = {
   id: string;
   name: string;
@@ -103,13 +108,29 @@ export class StatsService {
     };
   }
 
-  async rectificationTrend(companyId?: string) {
+  async rectificationTrend(companyId?: string, range?: DateRange) {
+    const dateFilter = this.buildDateFilter(range);
+    const where: Prisma.RectificationNoticeWhereInput | undefined =
+      companyId || dateFilter
+        ? {
+            ...(companyId ? { companyId } : {}),
+            ...(dateFilter ? { createdAt: dateFilter } : {})
+          }
+        : undefined;
     const records = await this.prisma.rectificationNotice.groupBy({
       by: ["status"],
       _count: true,
-      where: companyId ? { companyId } : undefined
+      where
     });
     return this.extractStatusMap(records);
+  }
+
+  async rectificationOverview(companyId?: string, range?: DateRange) {
+    const [rectifications, charts] = await Promise.all([
+      this.rectificationTrend(companyId, range),
+      this.computeChartData(companyId, range)
+    ]);
+    return { rectifications, charts };
   }
 
   async feeCollectionTrend(companyId?: string) {
@@ -370,11 +391,24 @@ export class StatsService {
     };
   }
 
-  private async computeChartData(companyId?: string) {
-    const noticeWhere: Prisma.RectificationNoticeWhereInput | undefined = companyId ? { companyId } : undefined;
-    const issueWhere: Prisma.RectificationIssueWhereInput | undefined = companyId
-      ? { notice: { companyId } }
-      : undefined;
+  private async computeChartData(companyId?: string, range?: DateRange) {
+    const dateFilter = this.buildDateFilter(range);
+    const noticeWhere: Prisma.RectificationNoticeWhereInput | undefined =
+      companyId || dateFilter
+        ? {
+            ...(companyId ? { companyId } : {}),
+            ...(dateFilter ? { createdAt: dateFilter } : {})
+          }
+        : undefined;
+    const issueWhere: Prisma.RectificationIssueWhereInput | undefined =
+      companyId || dateFilter
+        ? {
+            notice: {
+              ...(companyId ? { companyId } : {}),
+              ...(dateFilter ? { createdAt: dateFilter } : {})
+            }
+          }
+        : undefined;
 
     const [notices, issueTypes, companyStatusCounts] = await Promise.all([
       this.prisma.rectificationNotice.findMany({
@@ -475,6 +509,16 @@ export class StatsService {
       communityIssueRanking,
       issueTypeShare,
       companyEfficiency
+    };
+  }
+
+  private buildDateFilter(range?: DateRange): Prisma.DateTimeFilter | undefined {
+    if (!range?.start && !range?.end) {
+      return undefined;
+    }
+    return {
+      ...(range.start ? { gte: range.start } : {}),
+      ...(range.end ? { lte: range.end } : {})
     };
   }
 }

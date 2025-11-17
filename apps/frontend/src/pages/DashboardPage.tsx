@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import api from "../lib/api";
 import { useAuthStore } from "../stores/auth";
@@ -42,6 +42,11 @@ type AdminStats = {
   rectifications: Record<string, { count: number }>;
   electricity: { amount: number; electricityUsed: number };
   propertyFees: Record<string, { count: number; amount?: number }>;
+  charts?: ChartData;
+};
+
+type RectificationOverview = {
+  rectifications: Record<string, { count: number }>;
   charts?: ChartData;
 };
 
@@ -90,6 +95,51 @@ const ISSUE_CARD_ACCENTS = [
   "from-purple-500/20 to-purple-400/5 border-purple-500/20"
 ];
 
+type FilterMode = "ALL" | "DAY" | "MONTH" | "YEAR" | "RANGE";
+
+const formatDateInput = (value: Date) => value.toISOString().slice(0, 10);
+const formatMonthInput = (value: Date) => value.toISOString().slice(0, 7);
+const formatYearInput = (value: Date) => String(value.getFullYear());
+
+const parseDateInput = (value?: string) => {
+  if (!value) return undefined;
+  const [year, month, day] = value.split("-").map(Number);
+  if ([year, month, day].some((item) => Number.isNaN(item))) return undefined;
+  return new Date(year, (month ?? 1) - 1, day ?? 1);
+};
+
+const buildDayRange = (value: string) => {
+  const base = parseDateInput(value);
+  if (!base) return undefined;
+  const start = new Date(base);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(base);
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+};
+
+const buildMonthRange = (value: string) => {
+  if (!value) return undefined;
+  const [year, month] = value.split("-").map(Number);
+  if ([year, month].some((item) => Number.isNaN(item))) return undefined;
+  const start = new Date(year, (month ?? 1) - 1, 1);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(year, month ?? 1, 0);
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+};
+
+const buildYearRange = (value: string) => {
+  if (!value) return undefined;
+  const yearNumber = Number(value);
+  if (Number.isNaN(yearNumber)) return undefined;
+  const start = new Date(yearNumber, 0, 1);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(yearNumber, 11, 31);
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+};
+
 const DashboardPage = () => {
   const auth = useAuthStore();
   const isPropertyAdmin = auth.user?.role === "PROPERTY_ADMIN";
@@ -104,6 +154,68 @@ const DashboardPage = () => {
     }
   });
 
+  const today = useMemo(() => new Date(), []);
+  const [filterMode, setFilterMode] = useState<FilterMode>("ALL");
+  const [dayValue, setDayValue] = useState(() => formatDateInput(today));
+  const [monthValue, setMonthValue] = useState(() => formatMonthInput(today));
+  const [yearValue, setYearValue] = useState(() => formatYearInput(today));
+  const [rangeStart, setRangeStart] = useState("");
+  const [rangeEnd, setRangeEnd] = useState("");
+
+  const selectedRange = useMemo(() => {
+    switch (filterMode) {
+      case "DAY":
+        return buildDayRange(dayValue);
+      case "MONTH":
+        return buildMonthRange(monthValue);
+      case "YEAR":
+        return buildYearRange(yearValue);
+      case "RANGE": {
+        const startParsed = parseDateInput(rangeStart);
+        const endParsed = parseDateInput(rangeEnd);
+        if (!startParsed || !endParsed || startParsed > endParsed) return undefined;
+        const start = new Date(startParsed);
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(endParsed);
+        end.setHours(23, 59, 59, 999);
+        return { start, end };
+      }
+      default:
+        return undefined;
+    }
+  }, [filterMode, dayValue, monthValue, yearValue, rangeStart, rangeEnd]);
+
+  const rectificationOverviewQuery = useQuery<RectificationOverview>({
+    queryKey: [
+      "stats",
+      "rectifications-overview",
+      auth.user?.role,
+      auth.user?.companyId,
+      filterMode,
+      selectedRange?.start?.toISOString() ?? null,
+      selectedRange?.end?.toISOString() ?? null
+    ],
+    enabled: !!auth.user,
+    queryFn: async () => {
+      const params: Record<string, string> = {};
+      if (selectedRange?.start) params.start = selectedRange.start.toISOString();
+      if (selectedRange?.end) params.end = selectedRange.end.toISOString();
+      const res = await api.get<RectificationOverview>("/stats/rectifications/overview", {
+        params: Object.keys(params).length ? params : undefined
+      });
+      return res.data;
+    }
+  });
+
+  const resetFilters = () => {
+    setFilterMode("ALL");
+    setDayValue(formatDateInput(today));
+    setMonthValue(formatMonthInput(today));
+    setYearValue(formatYearInput(today));
+    setRangeStart("");
+    setRangeEnd("");
+  };
+
   const numberFormatter = useMemo(() => new Intl.NumberFormat("zh-CN"), []);
 
   const formatNumber = (value?: number | null) => {
@@ -117,7 +229,12 @@ const DashboardPage = () => {
   };
 
   const charts = data?.charts;
-  const rawIssueStats = charts?.issueTypeShare ?? [];
+  const rectificationOverview =
+    rectificationOverviewQuery.data ?? (data ? { rectifications: data.rectifications, charts } : undefined);
+  const filteredCharts = rectificationOverview?.charts ?? charts;
+  const rectifications = rectificationOverview?.rectifications ?? data?.rectifications ?? {};
+  const rectificationFilterLoading = rectificationOverviewQuery.isFetching;
+  const rawIssueStats = filteredCharts?.issueTypeShare ?? [];
   const issueStatsMap = new Map(rawIssueStats.map((item) => [item.type, item.count]));
   const normalizedIssueStats = ISSUE_TYPE_ORDER.map((type) => ({
     type,
@@ -283,7 +400,6 @@ const DashboardPage = () => {
       ]
     : [];
 
-  const rectifications = data?.rectifications ?? {};
   const totalRectifications = Object.values(rectifications).reduce((sum, item) => sum + item.count, 0);
   const rectificationProcessing =
     (rectifications.PENDING?.count ?? 0) + (rectifications.ACCEPTED?.count ?? 0);
@@ -427,6 +543,22 @@ const DashboardPage = () => {
             subtitle="户数、设施与特殊属性全览"
             cards={communityCards}
           />
+          <RectificationFilterBar
+            mode={filterMode}
+            dayValue={dayValue}
+            monthValue={monthValue}
+            yearValue={yearValue}
+            rangeStart={rangeStart}
+            rangeEnd={rangeEnd}
+            onModeChange={setFilterMode}
+            onDayChange={setDayValue}
+            onMonthChange={setMonthValue}
+            onYearChange={setYearValue}
+            onRangeStartChange={setRangeStart}
+            onRangeEndChange={setRangeEnd}
+            onReset={resetFilters}
+            loading={rectificationFilterLoading}
+          />
           <CardGroup
             title="整改通知进度"
             subtitle="跟踪整改执行与审核情况"
@@ -450,16 +582,16 @@ const DashboardPage = () => {
                 title="小区问题数量排名"
                 description="按问题条数排序，查看问题集中小区。"
               >
-                <BarRanking data={charts?.communityIssueRanking ?? []} />
+                <BarRanking data={filteredCharts?.communityIssueRanking ?? []} />
               </ChartPanel>
               <ChartPanel title="问题类型占比" description="按问题类型拆分占比，识别主要隐患。">
-                <PieDistribution data={charts?.issueTypeShare ?? []} />
+                <PieDistribution data={filteredCharts?.issueTypeShare ?? []} />
               </ChartPanel>
               <ChartPanel
                 title="物业企业处理效率"
                 description="统计整改通过率，倒推处理效率。"
               >
-                <EfficiencyChart data={charts?.companyEfficiency ?? []} />
+                <EfficiencyChart data={filteredCharts?.companyEfficiency ?? []} />
               </ChartPanel>
             </div>
           </section>
@@ -570,6 +702,126 @@ const BarRanking = ({ data }: { data: Array<{ communityId: string; name: string;
     </ul>
   );
 };
+
+type RectificationFilterBarProps = {
+  mode: FilterMode;
+  dayValue: string;
+  monthValue: string;
+  yearValue: string;
+  rangeStart: string;
+  rangeEnd: string;
+  onModeChange: (value: FilterMode) => void;
+  onDayChange: (value: string) => void;
+  onMonthChange: (value: string) => void;
+  onYearChange: (value: string) => void;
+  onRangeStartChange: (value: string) => void;
+  onRangeEndChange: (value: string) => void;
+  onReset: () => void;
+  loading: boolean;
+};
+
+const RectificationFilterBar = ({
+  mode,
+  dayValue,
+  monthValue,
+  yearValue,
+  rangeStart,
+  rangeEnd,
+  onModeChange,
+  onDayChange,
+  onMonthChange,
+  onYearChange,
+  onRangeStartChange,
+  onRangeEndChange,
+  onReset,
+  loading
+}: RectificationFilterBarProps) => (
+  <section className="rounded-3xl border border-white/10 bg-slate-950/50 p-5 shadow-inner shadow-black/20">
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="text-sm text-slate-300">
+          筛选方式
+          <select
+            value={mode}
+            onChange={(event) => onModeChange(event.target.value as FilterMode)}
+            className="mt-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-white"
+          >
+            <option value="ALL">不限</option>
+            <option value="DAY">按日</option>
+            <option value="MONTH">按月</option>
+            <option value="YEAR">按年</option>
+            <option value="RANGE">时间段</option>
+          </select>
+        </label>
+        {mode === "DAY" && (
+          <label className="text-sm text-slate-300">
+            选择日期
+            <input
+              type="date"
+              value={dayValue}
+              onChange={(event) => onDayChange(event.target.value)}
+              className="mt-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-white"
+            />
+          </label>
+        )}
+        {mode === "MONTH" && (
+          <label className="text-sm text-slate-300">
+            选择月份
+            <input
+              type="month"
+              value={monthValue}
+              onChange={(event) => onMonthChange(event.target.value)}
+              className="mt-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-white"
+            />
+          </label>
+        )}
+        {mode === "YEAR" && (
+          <label className="text-sm text-slate-300">
+            选择年份
+            <input
+              type="number"
+              value={yearValue}
+              onChange={(event) => onYearChange(event.target.value)}
+              className="mt-1 w-32 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-white"
+            />
+          </label>
+        )}
+        {mode === "RANGE" && (
+          <div className="flex flex-wrap items-end gap-3 text-sm text-slate-300">
+            <label>
+              开始日期
+              <input
+                type="date"
+                value={rangeStart}
+                onChange={(event) => onRangeStartChange(event.target.value)}
+                className="mt-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-white"
+              />
+            </label>
+            <label>
+              结束日期
+              <input
+                type="date"
+                value={rangeEnd}
+                onChange={(event) => onRangeEndChange(event.target.value)}
+                className="mt-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-white"
+              />
+            </label>
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-3">
+        {loading && <span className="text-sm text-slate-400">筛选中...</span>}
+        <button
+          onClick={onReset}
+          className="rounded-full border border-white/20 px-4 py-2 text-sm text-white transition hover:border-white/40"
+        >
+          重置
+        </button>
+      </div>
+    </div>
+    <p className="mt-3 text-xs text-slate-400">仅影响整改通知与问题统计模块</p>
+  </section>
+);
 
 const PIE_COLORS = ["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#c084fc", "#2dd4bf"];
 
