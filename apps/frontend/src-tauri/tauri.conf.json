@@ -13,6 +13,11 @@
   "tauri": {
     "allowlist": {
       "all": false,
+      "http": {
+        "all": false,
+        "request": true,
+        "scope": ["http://127.0.0.1:4000/**", "http://localhost:4000/**"]
+      },
       "shell": {
         "all": false,
         "sidecar": true,
@@ -22,15 +27,26 @@
             "cmd": "property-backend"
           }
         ]
+      },
+      "dialog": {
+        "all": false,
+        "open": true,
+        "save": true
+      },
+      "fs": {
+        "all": false,
+        "readFile": true,
+        "writeFile": true,
+        "scope": ["$HOME/**", "$DESKTOP/**", "$DOCUMENTS/**", "$DOWNLOAD/**"]
       }
     },
     "bundle": {
-      "active": true,
+      "active": false,
       "identifier": "com.property.manager",
-      "targets": ["msi", "nsis"],
+      "targets": "all",
       "icon": ["icons/icon.ico"],
-      "externalBin": ["bin/property-backend"],
-      "resources": ["bin/.env", "bin/query_engine-windows.dll.node"]
+      "externalBin": [],
+      "resources": ["bin/backend/**"]
     },
     "windows": [
       {
@@ -41,6 +57,9 @@
         "height": 800,
         "resizable": true
       }
-    ]
+    ],
+    "security": {
+      "csp": null
+    }
   }
 }

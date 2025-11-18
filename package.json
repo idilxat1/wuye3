@@ -11,7 +11,7 @@
     "test": "pnpm -r test",
     "build": "pnpm -r build",
     "format": "pnpm -r format",
-    "desktop:prepare": "pnpm --filter @property/backend build:exe && node scripts/copy-backend-binary.mjs",
+    "desktop:prepare": "pnpm --filter @property/backend build:tauri && node scripts/copy-backend-binary.mjs",
     "desktop:dev": "pnpm desktop:prepare && pnpm --filter @property/frontend tauri:dev",
     "desktop:build": "pnpm desktop:prepare && pnpm --filter @property/frontend tauri:build"
   },

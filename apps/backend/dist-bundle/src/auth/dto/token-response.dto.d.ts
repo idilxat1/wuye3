@@ -1,0 +1,11 @@
+export declare class TokenResponseDto {
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    user: {
+        id: string;
+        username: string;
+        role: string;
+        companyId?: string | null;
+    };
+}

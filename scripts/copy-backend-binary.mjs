@@ -1,23 +1,30 @@
-import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const backendBinary = resolve(rootDir, "apps/backend/dist/property-backend.exe");
+const backendBundleDir = resolve(rootDir, "apps/backend/dist/tauri-bundle");
 const backendEnvDesktop = resolve(rootDir, "apps/backend/.env.desktop");
 const backendEnvDefault = resolve(rootDir, "apps/backend/.env");
 const targetDir = resolve(rootDir, "apps/frontend/src-tauri/bin");
-const targetBinary = resolve(targetDir, "property-backend.exe");
-const targetEnv = resolve(targetDir, ".env");
+const targetBundleDir = resolve(targetDir, "backend");
+const targetEnv = resolve(targetBundleDir, ".env");
 
-if (!existsSync(backendBinary)) {
+if (!existsSync(backendBundleDir)) {
   throw new Error(
-    `Backend executable not found at ${backendBinary}. Please run "pnpm --filter @property/backend build:exe" first.`
+    `Backend bundle not found at ${backendBundleDir}. Please run "pnpm --filter @property/backend build:tauri" first.`
   );
 }
 
-mkdirSync(targetDir, { recursive: true });
-cpSync(backendBinary, targetBinary);
+// Clean target directory first
+if (existsSync(targetBundleDir)) {
+  rmSync(targetBundleDir, { recursive: true, force: true });
+}
+
+mkdirSync(targetBundleDir, { recursive: true });
+
+// Copy all files from bundle directory
+cpSync(backendBundleDir, targetBundleDir, { recursive: true, force: true });
 
 const envSource = existsSync(backendEnvDesktop)
   ? backendEnvDesktop
@@ -31,5 +38,5 @@ if (existsSync(envSource)) {
   );
 }
 
-console.log(`Copied backend binary to ${targetBinary}`);
+console.log(`Copied backend bundle to ${targetBundleDir}`);
 console.log(`Copied env file to ${targetEnv}`);

@@ -1,0 +1,3 @@
+ALTER TABLE "Community"
+  ADD COLUMN IF NOT EXISTS "ownersCommitteeMembers" INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS "ownersCommitteeHasParty" BOOLEAN NOT NULL DEFAULT false;

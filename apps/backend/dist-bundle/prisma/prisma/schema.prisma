@@ -1,0 +1,437 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id                 String     @id @default(uuid())
+  name               String
+  legalPerson        String
+  legalPhone         String
+  leader             String
+  leaderPhone        String
+  unifiedCode        String     @unique
+  hasParty           Boolean    @default(false)
+  partyType          PartyType?
+  partyMemberCount   Int        @default(0)
+  communities        Community[]
+  users              User[]
+  rectifications     RectificationNotice[]
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+}
+
+model User {
+  id        String   @id @default(uuid())
+  username  String   @unique
+  password  String
+  name      String
+  phone     String?
+  role      UserRole
+  status    UserStatus @default(ACTIVE)
+  company   Company?  @relation(fields: [companyId], references: [id])
+  companyId String?
+  logs      OperationLog[]
+  refreshTokens RefreshToken[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Community {
+  id            String    @id @default(uuid())
+  name          String
+  company       Company   @relation(fields: [companyId], references: [id])
+  companyId     String
+  totalHouses   Int       @default(0)
+  actualHouses  Int       @default(0)
+  parkingSpots  Int       @default(0)
+  buildingCount Int       @default(0)
+  elevators     Int       @default(0)
+  ebikeCharging Int       @default(0)
+  carCharging   Int       @default(0)
+  ebikeCount    Int       @default(0)
+  landArea        Float?
+  buildingArea    Float?
+  residentialArea Float?
+  commercialArea  Float?
+  hasSecondaryWaterSupply Boolean @default(false)
+  isTransferElectricity   Boolean @default(false)
+  hasOwnersCommittee      Boolean @default(false)
+  ownersCommitteeMembers  Int     @default(0)
+  ownersCommitteeHasParty Boolean @default(false)
+  ownersCommitteePartyMembers Int @default(0)
+  address       String?
+  latitude      Float?
+  longitude     Float?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  notices       RectificationNotice[]
+  electricityMerchants ElectricityMerchant[]
+  feeRules      PropertyFeeRule[]
+}
+
+model RectificationNotice {
+  id           String                 @id @default(uuid())
+  company      Company                @relation(fields: [companyId], references: [id])
+  companyId    String
+  community    Community              @relation(fields: [communityId], references: [id])
+  communityId  String
+  issueDate    DateTime               @default(now())
+  deadlineDays Int                    @default(7)
+  status       RectificationStatus    @default(PENDING)
+  rejectReason String?
+  acceptedAt   DateTime?
+  reportedAt   DateTime?
+  reviewedAt   DateTime?
+  issues       RectificationIssue[]
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+}
+
+model RectificationIssue {
+  id              String              @id @default(uuid())
+  notice          RectificationNotice @relation(fields: [noticeId], references: [id])
+  noticeId        String
+  content         String
+  type            IssueType
+  rectificationMeasure String?
+  attachments     Json?
+}
+
+enum PartyType {
+  SINGLE
+  JOINT
+}
+
+enum UserRole {
+  SYS_ADMIN
+  PROPERTY_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum RectificationStatus {
+  PENDING
+  ACCEPTED
+  REPORTED
+  PASSED
+  REJECTED
+}
+
+enum IssueType {
+  PERFORMANCE
+  SAFETY
+  FIRE
+  PROFIT
+  OTHER
+}
+
+model ElectricityMerchant {
+  id           String             @id @default(uuid())
+  community    Community          @relation(fields: [communityId], references: [id])
+  communityId  String
+  name         String
+  price        Float
+  contact      String?
+  phone        String?
+  billingCycle String?
+  records      ElectricityRecord[]
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+}
+
+model ElectricityRecord {
+  id              String              @id @default(uuid())
+  merchant        ElectricityMerchant @relation(fields: [merchantId], references: [id])
+  merchantId      String
+  recordDate      DateTime
+  meterReading    Float
+  electricityUsed Float
+  amount          Float
+  evidenceFile    String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+}
+
+model PropertyFeeRule {
+  id           String       @id @default(uuid())
+  community    Community    @relation(fields: [communityId], references: [id])
+  communityId  String
+  name         String
+  unitPrice    Float
+  cycle        BillingCycle
+  graceDays    Int          @default(0)
+  description  String?
+  bills        PropertyBill[]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
+
+model PropertyBill {
+  id          String             @id @default(uuid())
+  rule        PropertyFeeRule    @relation(fields: [ruleId], references: [id])
+  ruleId      String
+  buildingNo  String?
+  unitNo      String?
+  roomNo      String?
+  houseNumber String
+  area        Float
+  cycle       BillingCycle
+  startDate   DateTime
+  endDate     DateTime
+  amount      Float
+  status      PropertyBillStatus @default(PENDING)
+  remark      String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+}
+
+enum BillingCycle {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum PropertyBillStatus {
+  PENDING
+  PAID
+  OVERDUE
+}
+
+model OperationLog {
+  id        String    @id @default(uuid())
+  user      User?     @relation(fields: [userId], references: [id])
+  userId    String?
+  username  String?
+  role      UserRole?
+  action    String
+  resource  String
+  details   Json?
+  createdAt DateTime  @default(now())
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenId   String   @unique
+  tokenHash String
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model DatabaseBackupPlan {
+  id              String                @id @default(uuid())
+  name            String
+  type            BackupType
+  scheduleCron    String
+  retentionDays   Int                   @default(30)
+  storageEndpoint String
+  storageRegion   String?
+  status          MaintenancePlanStatus @default(ACTIVE)
+  lastRunAt       DateTime?
+  nextRunAt       DateTime?
+  lastOutcome     MaintenanceRunStatus?
+  runs            DatabaseBackupRun[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+}
+
+model DatabaseBackupRun {
+  id            String                @id @default(uuid())
+  plan          DatabaseBackupPlan    @relation(fields: [planId], references: [id])
+  planId        String
+  status        MaintenanceRunStatus
+  startedAt     DateTime              @default(now())
+  completedAt   DateTime?
+  durationMs    Int?
+  sizeBytes     Int?
+  artifactUri   String?
+  checksum      String?
+  failureReason String?
+  createdAt     DateTime              @default(now())
+}
+
+model SchemaChange {
+  id          String              @id @default(uuid())
+  version     String              @unique
+  description String
+  scriptPath  String?
+  checksum    String?
+  status      SchemaChangeStatus  @default(PROPOSED)
+  breaking    Boolean             @default(false)
+  appliedBy   String?
+  appliedAt   DateTime?
+  reviewNotes String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+}
+
+model DataQualityRule {
+  id           String                 @id @default(uuid())
+  name         String
+  category     String
+  severity     DataQualitySeverity    @default(MEDIUM)
+  description  String?
+  sqlSnippet   String
+  owner        String?
+  state        DataQualityRuleState   @default(DRAFT)
+  lastRunAt    DateTime?
+  lastStatus   MaintenanceRunStatus?
+  tags         String[]
+  violations   DataQualityViolation[]
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+}
+
+model DataQualityViolation {
+  id          String                      @id @default(uuid())
+  rule        DataQualityRule             @relation(fields: [ruleId], references: [id])
+  ruleId      String
+  detectedAt  DateTime                    @default(now())
+  rowCount    Int                         @default(0)
+  sample      Json?
+  status      DataQualityViolationStatus  @default(OPEN)
+  resolvedAt  DateTime?
+  resolvedBy  String?
+  notes       String?
+}
+
+model ArchivePolicy {
+  id             String                @id @default(uuid())
+  name           String
+  tableName      String
+  partitionField String?
+  retentionDays  Int
+  strategy       ArchiveStrategy
+  scope          Json?
+  status         MaintenancePlanStatus @default(DRAFT)
+  lastRunAt      DateTime?
+  runs           ArchiveRun[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+}
+
+model ArchiveRun {
+  id              String                @id @default(uuid())
+  policy          ArchivePolicy         @relation(fields: [policyId], references: [id])
+  policyId        String
+  status          MaintenanceRunStatus
+  startedAt       DateTime              @default(now())
+  completedAt     DateTime?
+  processedRows   Int?
+  transferredBytes Int?
+  notes           String?
+  errorMessage    String?
+}
+
+model IndexInsight {
+  id           String             @id @default(uuid())
+  tableName    String
+  indexName    String?
+  issueType    IndexIssueType
+  impactScore  Float
+  recommendation String
+  status       IndexInsightStatus @default(OPEN)
+  detectedAt   DateTime           @default(now())
+  resolvedAt   DateTime?
+  notes        String?
+}
+
+model AuditEvent {
+  id         String    @id @default(uuid())
+  resource   String
+  resourceId String?
+  action     String
+  actorId    String?
+  actorName  String?
+  actorRole  UserRole?
+  beforeData Json?
+  afterData  Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+}
+
+model SystemSetting {
+  id                   String   @id @default("global")
+  governmentLocation   String?
+  governmentName       String?
+  amapApiKey           String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+enum BackupType {
+  FULL
+  INCREMENTAL
+  SNAPSHOT
+}
+
+enum MaintenancePlanStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+}
+
+enum MaintenanceRunStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+enum SchemaChangeStatus {
+  PROPOSED
+  APPROVED
+  APPLIED
+  ROLLEDBACK
+  REJECTED
+}
+
+enum DataQualitySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum DataQualityRuleState {
+  DRAFT
+  ACTIVE
+  PAUSED
+}
+
+enum DataQualityViolationStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum ArchiveStrategy {
+  PARTITION
+  COLD_STORAGE
+  SNAPSHOT
+}
+
+enum IndexIssueType {
+  MISSING_INDEX
+  UNUSED_INDEX
+  BLOATED_INDEX
+  HOT_QUERY
+}
+
+enum IndexInsightStatus {
+  OPEN
+  PLANNED
+  COMPLETED
+  IGNORED
+}

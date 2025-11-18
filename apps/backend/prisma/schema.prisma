@@ -361,6 +361,15 @@ model AuditEvent {
   createdAt  DateTime  @default(now())
 }
 
+model SystemSetting {
+  id                 String   @id @default("global")
+  governmentLocation String?
+  governmentName     String?
+  amapApiKey         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
 enum BackupType {
   FULL
   INCREMENTAL
