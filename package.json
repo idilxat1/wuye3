@@ -10,10 +10,18 @@
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
-    "format": "pnpm -r format"
+    "format": "pnpm -r format",
+    "desktop:prepare": "pnpm --filter @property/backend build:exe && node scripts/copy-backend-binary.mjs",
+    "desktop:dev": "pnpm desktop:prepare && pnpm --filter @property/frontend tauri:dev",
+    "desktop:build": "pnpm desktop:prepare && pnpm --filter @property/frontend tauri:build"
   },
   "engines": {
     "node": ">=18.18.0",
     "pnpm": ">=8.6.0"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "pkg-fetch@3.4.2": "patches/pkg-fetch@3.4.2.patch"
+    }
   }
 }

@@ -9,9 +9,12 @@
     "preview": "vite preview",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest",
-    "format": "prettier --cache --write \"src/**/*.{ts,tsx,css}\""
+    "format": "prettier --cache --write \"src/**/*.{ts,tsx,css}\"",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "dependencies": {
+    "@tauri-apps/api": "^1.5.0",
     "@tanstack/react-query": "^5.62.9",
     "@tanstack/react-router": "^1.49.8",
     "axios": "^1.7.7",
@@ -33,6 +36,7 @@
     "@typescript-eslint/parser": "^8.12.2",
     "@vitejs/plugin-react": "^4.4.1",
     "autoprefixer": "^10.4.20",
+    "@tauri-apps/cli": "^1.5.13",
     "eslint": "^8.57.1",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-react-hooks": "^5.1.0-rc.1",

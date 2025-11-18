@@ -1,4 +1,4 @@
-ï»¿# Property Management Platform Monorepo
+# Property Management Platform Monorepo
 
 This workspace uses `pnpm` and contains:
 
@@ -13,14 +13,27 @@ pnpm dev:frontend
 pnpm dev:backend
 ```
 
-### å¦‚ä½•è¿è¡Œæ•´å¥—ç³»ç»Ÿ
-1. **å‡†å¤‡ç¯å¢ƒå˜é‡**ï¼šå¤åˆ¶ `apps/backend/.env.example`ï¼ˆå¦‚æœå­˜åœ¨ï¼‰åˆ° `.env` å¹¶å¡«å†™æ•°æ®åº“è¿æ¥ï¼ˆæœ¬åœ°é»˜è®¤ PostgreSQL `postgres://postgres:postgres@127.0.0.1:5432/mydb`ï¼‰ã€‚å¦‚æœä½¿ç”¨ Supabase ç­‰äº‘ PostgreSQLï¼Œè¯·è¿½åŠ  `?sslmode=require&pgbouncer=true&connection_limit=1` ä»¥ç¡®ä¿ Prisma èƒ½å¤Ÿå»ºç«‹è¿æ¥ã€‚
-2. **å®‰è£…ä¾èµ–**ï¼šåœ¨ä»“åº“æ ¹ç›®å½•æ‰§è¡Œ `pnpm install`ï¼Œä¼šåŒæ—¶å®‰è£…å‰åç«¯åŠå…±äº«åŒ…çš„ä¾èµ–ã€‚  
-3. **åˆå§‹åŒ–æ•°æ®åº“**ï¼šè¿›å…¥ `apps/backend`ï¼Œè¿è¡Œ `pnpm exec npx prisma migrate reset --force`ï¼Œè‡ªåŠ¨é‡å»º schema å¹¶æ‰§è¡Œ `prisma/seed.ts`ï¼Œç”Ÿæˆé»˜è®¤ç®¡ç†å‘˜è´¦å·ã€‚  
-4. **å¯åŠ¨åç«¯**ï¼šåœ¨ `apps/backend` è¿è¡Œ `pnpm dev:backend`ï¼ˆæˆ– `pnpm start:dev`ï¼‰ï¼ŒNestJS API é»˜è®¤ç›‘å¬ `http://localhost:3000`ï¼ŒREST è·¯ç”±å‰ç¼€ä¸º `/api/v1`ã€‚  
-5. **å¯åŠ¨å‰ç«¯**ï¼šåœ¨æ ¹ç›®å½•æ‰§è¡Œ `pnpm dev:frontend`ï¼ˆViteï¼‰ï¼Œè®¿é—® `http://localhost:5173`ï¼Œä½¿ç”¨ç§å­æ•°æ®ä¸­çš„ `idilxat / Ds200604` ç™»å½•ã€‚  
-6. **å¸¸è§è¿ç»´**ï¼šè‹¥æ•°æ®åº“å­—æ®µæˆ– Prisma Client æœ‰æ›´æ–°ï¼Œé‡å¤æ­¥éª¤ 3ï¼›å¦‚éœ€æ„å»ºç”Ÿäº§åŒ…ï¼Œå¯åˆ†åˆ«è¿è¡Œ `pnpm build:backend`ã€`pnpm build:frontend`ï¼ˆæˆ– `pnpm build` èšåˆå‘½ä»¤ï¼‰ï¼Œå†å°† `apps/backend/dist`ã€`apps/frontend/dist` éƒ¨ç½²åˆ°ç›®æ ‡ç¯å¢ƒã€‚  
-7. **æ•…éšœæ’æŸ¥**ï¼šåç«¯æ§åˆ¶å°è¾“å‡ºä¼šå†™å…¥ `error.txt`ï¼ˆæœ¬åœ°çº¦å®šï¼‰ï¼ŒUI ä¸­ç»´æŠ¤é¡µå¯¹åº” `http://localhost:5173/maintenance`ï¼Œè‹¥å‡ºç°å­—æ®µç¼ºå¤±ç­‰é”™è¯¯ï¼Œé‡æ–°æ‰§è¡Œè¿ç§»å³å¯ã€‚
+
+
+## Desktop (Tauri) build
+The project bundles the frontend UI and backend API into a single Windows executable via Tauri + `pkg`.
+
+1. Install the [Tauri prerequisites](https://tauri.app/v1/guides/getting-started/prerequisites) (Rust toolchain, WebView2, C++ build tools).
+2. Run `pnpm desktop:prepare` - builds the Nest backend, packages it with `pkg`, and copies both the executable and `.env`/`.env.desktop` into `apps/frontend/src-tauri/bin/`.
+3. Run `pnpm desktop:dev` for a desktop dev session (spawns the bundled backend on `http://127.0.0.1:4000` automatically).
+4. Run `pnpm desktop:build` to produce the installer/exe under `apps/frontend/src-tauri/target/release/bundle/`.
+
+> To use a different database connection for the desktop build, create `apps/backend/.env.desktop`; it will be copied instead of `.env` whenever you run `pnpm desktop:prepare`.
+
+### ÈçºÎÔËĞĞÕûÌ×ÏµÍ³
+1. **×¼±¸»·¾³±äÁ¿**£º¸´ÖÆ `apps/backend/.env.example`£¨Èç¹û´æÔÚ£©µ½ `.env` ²¢ÌîĞ´Êı¾İ¿âÁ¬½Ó£¨±¾µØÄ¬ÈÏ PostgreSQL `postgres://postgres:postgres@127.0.0.1:5432/mydb`£©¡£Èç¹ûÊ¹ÓÃ Supabase µÈÔÆ PostgreSQL£¬Çë×·¼Ó `?sslmode=require&pgbouncer=true&connection_limit=1` ÒÔÈ·±£ Prisma ÄÜ¹»½¨Á¢Á¬½Ó¡£
+
+2. **°²×°ÒÀÀµ**£ºÔÚ²Ö¿â¸ùÄ¿Â¼Ö´ĞĞ `pnpm install`£¬»áÍ¬Ê±°²×°Ç°ºó¶Ë¼°¹²Ïí°üµÄÒÀÀµ¡£  
+3. **³õÊ¼»¯Êı¾İ¿â**£º½øÈë `apps/backend`£¬ÔËĞĞ `pnpm exec npx prisma migrate reset --force`£¬×Ô¶¯ÖØ½¨ schema ²¢Ö´ĞĞ `prisma/seed.ts`£¬Éú³ÉÄ¬ÈÏ¹ÜÀíÔ±ÕËºÅ¡£  
+4. **Æô¶¯ºó¶Ë**£ºÔÚ `apps/backend` ÔËĞĞ `pnpm dev:backend`£¨»ò `pnpm start:dev`£©£¬NestJS API Ä¬ÈÏ¼àÌı `http://localhost:3000`£¬REST Â·ÓÉÇ°×ºÎª `/api/v1`¡£  
+5. **Æô¶¯Ç°¶Ë**£ºÔÚ¸ùÄ¿Â¼Ö´ĞĞ `pnpm dev:frontend`£¨Vite£©£¬·ÃÎÊ `http://localhost:5173`£¬Ê¹ÓÃÖÖ×ÓÊı¾İÖĞµÄ `idilxat / Ds200604` µÇÂ¼¡£  
+6. **³£¼ûÔËÎ¬**£ºÈôÊı¾İ¿â×Ö¶Î»ò Prisma Client ÓĞ¸üĞÂ£¬ÖØ¸´²½Öè 3£»ÈçĞè¹¹½¨Éú²ú°ü£¬¿É·Ö±ğÔËĞĞ `pnpm build:backend`¡¢`pnpm build:frontend`£¨»ò `pnpm build` ¾ÛºÏÃüÁî£©£¬ÔÙ½« `apps/backend/dist`¡¢`apps/frontend/dist` ²¿Êğµ½Ä¿±ê»·¾³¡£  
+7. **¹ÊÕÏÅÅ²é**£ººó¶Ë¿ØÖÆÌ¨Êä³ö»áĞ´Èë `error.txt`£¨±¾µØÔ¼¶¨£©£¬UI ÖĞÎ¬»¤Ò³¶ÔÓ¦ `http://localhost:5173/maintenance`£¬Èô³öÏÖ×Ö¶ÎÈ±Ê§µÈ´íÎó£¬ÖØĞÂÖ´ĞĞÇ¨ÒÆ¼´¿É¡£
 
 Common scripts:
 - `pnpm lint`
@@ -50,24 +63,24 @@ Common scripts:
 - Database maintenance `/api/v1/maintenance/*` (backup plans & runs, schema changes, data quality rules, archive policies, index insights, audit events)
 
 ### Database Maintenance Workflows
-1. **è‡ªåŠ¨å¤‡ä»½ / ç¾å¤‡æ¼”ç»ƒ**  
-   - `GET/POST/PUT /maintenance/backups/plans` ç»´æŠ¤å…¨é‡/å¢é‡è®¡åˆ’åŠä¿ç•™ç­–ç•¥  
-   - `POST /maintenance/backups/plans/:id/run` è®°å½•ä¸€æ¬¡æ¼”ç»ƒ/çœŸå®å¤‡ä»½çš„äº§å‡ºï¼ˆä½“é‡ã€æ ¡éªŒå’Œã€ç›®æ ‡å­˜å‚¨ã€ä¸‹ä¸€æ¬¡è®¡åˆ’æ—¶é—´ï¼‰  
-   - `GET /maintenance/backups/runs` æ”¯æŒæŒ‰çŠ¶æ€è¿½è¸ªå…¨éƒ¨å¤‡ä»½å†å²
-2. **Schema ç‰ˆæœ¬ç®¡ç†**  
-   - `GET/POST /maintenance/schema-changes` ä¸ `PUT /maintenance/schema-changes/:id/status` è®°å½•å˜æ›´æè¿°ã€è„šæœ¬è·¯å¾„ã€å®¡æ‰¹/æ‰§è¡ŒäººåŠæ˜¯å¦ä¸ºç ´åæ€§è°ƒæ•´
-3. **æ•°æ®è´¨é‡å·¡æ£€**  
-   - `GET/POST/PUT /maintenance/data-quality/rules` å®šä¹‰ SQL è§„åˆ™ã€ä¸¥é‡çº§åˆ«ã€è´Ÿè´£äººå’Œæ ‡ç­¾  
-   - `GET /maintenance/data-quality/violations` & `POST /maintenance/data-quality/rules/:id/violations` æŠ¥å‘Šè¿è§„è®°å½•ã€é‡‡æ ·æ•°æ®ä»¥åŠå¤„ç†é—­ç¯
-4. **å®¡è®¡ä¸è¿½è´£**  
-   - `GET/POST /maintenance/audit/events` ç”¨äºå†™å…¥/æŸ¥çœ‹åŒ…å« before/after å¿«ç…§ã€æ“ä½œè€…ã€æ¥æº IP çš„å®¡è®¡è½¨è¿¹ï¼ˆé…åˆ `LogsService` è‡ªåŠ¨ç•™ç—•ï¼‰
-5. **å†å²å½’æ¡£ / åˆ†åŒºç­–ç•¥**  
-   - `GET/POST/PUT /maintenance/archive/policies` å®šä¹‰ä¿ç•™å‘¨æœŸã€åˆ†åŒºåˆ—ã€å†·å­˜ç­–ç•¥  
-   - `POST /maintenance/archive/policies/:id/run` ä¸ `GET /maintenance/archive/runs` è·Ÿè¸ªæ¯æ¬¡å½’æ¡£å¤„ç†çš„è¡Œæ•°ä¸å¼‚å¸¸
-6. **ç´¢å¼•ä¸æ€§èƒ½å·¡æ£€**  
-   - `GET/POST/PUT /maintenance/index-insights` ç»´æŠ¤ç¼ºå¤±ç´¢å¼•ã€è†¨èƒ€ç´¢å¼•ã€çƒ­ç‚¹æŸ¥è¯¢ç­‰æ´å¯Ÿï¼Œå¹¶è·Ÿè¸ªå¤„ç½®çŠ¶æ€
+1. **×Ô¶¯±¸·İ / ÔÖ±¸ÑİÁ·**  
+   - `GET/POST/PUT /maintenance/backups/plans` Î¬»¤È«Á¿/ÔöÁ¿¼Æ»®¼°±£Áô²ßÂÔ  
+   - `POST /maintenance/backups/plans/:id/run` ¼ÇÂ¼Ò»´ÎÑİÁ·/ÕæÊµ±¸·İµÄ²ú³ö£¨ÌåÁ¿¡¢Ğ£ÑéºÍ¡¢Ä¿±ê´æ´¢¡¢ÏÂÒ»´Î¼Æ»®Ê±¼ä£©  
+   - `GET /maintenance/backups/runs` Ö§³Ö°´×´Ì¬×·×ÙÈ«²¿±¸·İÀúÊ·
+2. **Schema °æ±¾¹ÜÀí**  
+   - `GET/POST /maintenance/schema-changes` Óë `PUT /maintenance/schema-changes/:id/status` ¼ÇÂ¼±ä¸üÃèÊö¡¢½Å±¾Â·¾¶¡¢ÉóÅú/Ö´ĞĞÈË¼°ÊÇ·ñÎªÆÆ»µĞÔµ÷Õû
+3. **Êı¾İÖÊÁ¿Ñ²¼ì**  
+   - `GET/POST/PUT /maintenance/data-quality/rules` ¶¨Òå SQL ¹æÔò¡¢ÑÏÖØ¼¶±ğ¡¢¸ºÔğÈËºÍ±êÇ©  
+   - `GET /maintenance/data-quality/violations` & `POST /maintenance/data-quality/rules/:id/violations` ±¨¸æÎ¥¹æ¼ÇÂ¼¡¢²ÉÑùÊı¾İÒÔ¼°´¦Àí±Õ»·
+4. **Éó¼ÆÓë×·Ôğ**  
+   - `GET/POST /maintenance/audit/events` ÓÃÓÚĞ´Èë/²é¿´°üº¬ before/after ¿ìÕÕ¡¢²Ù×÷Õß¡¢À´Ô´ IP µÄÉó¼Æ¹ì¼££¨ÅäºÏ `LogsService` ×Ô¶¯ÁôºÛ£©
+5. **ÀúÊ·¹éµµ / ·ÖÇø²ßÂÔ**  
+   - `GET/POST/PUT /maintenance/archive/policies` ¶¨Òå±£ÁôÖÜÆÚ¡¢·ÖÇøÁĞ¡¢Àä´æ²ßÂÔ  
+   - `POST /maintenance/archive/policies/:id/run` Óë `GET /maintenance/archive/runs` ¸ú×ÙÃ¿´Î¹éµµ´¦ÀíµÄĞĞÊıÓëÒì³£
+6. **Ë÷ÒıÓëĞÔÄÜÑ²¼ì**  
+   - `GET/POST/PUT /maintenance/index-insights` Î¬»¤È±Ê§Ë÷Òı¡¢ÅòÕÍË÷Òı¡¢ÈÈµã²éÑ¯µÈ¶´²ì£¬²¢¸ú×Ù´¦ÖÃ×´Ì¬
 
-> æ‰€æœ‰ç»´æŠ¤æ¥å£å‡é™åˆ¶ `SYS_ADMIN`ï¼Œå¹¶è‡ªåŠ¨å†™å…¥ `LogsService` ä»¥å½¢æˆæ“ä½œæ—¥å¿—é“¾è·¯ã€‚
+> ËùÓĞÎ¬»¤½Ó¿Ú¾ùÏŞÖÆ `SYS_ADMIN`£¬²¢×Ô¶¯Ğ´Èë `LogsService` ÒÔĞÎ³É²Ù×÷ÈÕÖ¾Á´Â·¡£
 
 ### Project Structure
 ```
@@ -79,3 +92,4 @@ packages/
 ```
 
 See `DESIGN.md` for detailed architecture & sprint plan.
+

@@ -1,8 +1,11 @@
 import axios from "axios";
 import { useAuthStore } from "../stores/auth";
 
+const isDesktop =
+  typeof window !== "undefined" && Boolean(window.__TAURI_IPC__);
+
 const api = axios.create({
-  baseURL: "/api/v1"
+  baseURL: isDesktop ? "http://127.0.0.1:4000/api/v1" : "/api/v1"
 });
 
 export const setAuthToken = (token?: string) => {

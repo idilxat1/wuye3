@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/1",
+  "build": {
+    "beforeBuildCommand": "pnpm build",
+    "beforeDevCommand": "pnpm dev",
+    "devPath": "http://localhost:5173",
+    "distDir": "../dist"
+  },
+  "package": {
+    "productName": "PropertyManager",
+    "version": "0.1.0"
+  },
+  "tauri": {
+    "allowlist": {
+      "all": false,
+      "shell": {
+        "all": false,
+        "sidecar": true,
+        "scope": [
+          {
+            "name": "property-backend",
+            "cmd": "property-backend"
+          }
+        ]
+      }
+    },
+    "bundle": {
+      "active": true,
+      "identifier": "com.property.manager",
+      "targets": ["msi", "nsis"],
+      "icon": ["icons/icon.ico"],
+      "externalBin": ["bin/property-backend"],
+      "resources": ["bin/.env", "bin/query_engine-windows.dll.node"]
+    },
+    "windows": [
+      {
+        "label": "main",
+        "title": "Property Manager",
+        "fullscreen": false,
+        "width": 1280,
+        "height": 800,
+        "resizable": true
+      }
+    ]
+  }
+}

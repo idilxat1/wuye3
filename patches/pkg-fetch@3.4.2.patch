@@ -1,0 +1,46 @@
+diff --git a/lib-es5/build.js b/lib-es5/build.js
+index 277d29328ffe7910d4d2da44060f9334d6b0484d..3bc610b4d377b54ca726e60db9cd290883f7e15a 100644
+--- a/lib-es5/build.js
++++ b/lib-es5/build.js
+@@ -201,7 +201,7 @@ function tarExtract(nodeVersion) {
+ }
+ function applyPatches(nodeVersion) {
+     return __awaiter(this, void 0, void 0, function () {
+-        var storedPatches, storedPatch, patches, _i, patches_1, patch, patchPath, args;
++        var storedPatches, storedPatch, patches, _i, patches_1, patch, patchPath, patchCommand, useGit, args;
+         return __generator(this, function (_a) {
+             switch (_a.label) {
+                 case 0:
+@@ -217,8 +217,15 @@ function applyPatches(nodeVersion) {
+                     if (!(_i < patches_1.length)) return [3 /*break*/, 4];
+                     patch = patches_1[_i];
+                     patchPath = path_1.default.join(patchesPath, patch);
+-                    args = ['-p1', '-i', patchPath];
+-                    return [4 /*yield*/, (0, utils_1.spawn)('patch', args, { cwd: nodePath, stdio: 'inherit' })];
++                    patchCommand = process.env.PKG_PATCH_COMMAND;
++                    if (!patchCommand) {
++                        patchCommand = system_1.hostPlatform === 'win' ? 'git' : 'patch';
++                    }
++                    useGit = path_1.default.basename(patchCommand).toLowerCase().startsWith('git');
++                    args = useGit
++                        ? ['apply', '-p1', patchPath]
++                        : ['-p1', '-i', patchPath];
++                    return [4 /*yield*/, (0, utils_1.spawn)(patchCommand, args, { cwd: nodePath, stdio: 'inherit' })];
+                 case 2:
+                     _a.sent();
+                     _a.label = 3;
+diff --git a/lib-es5/log.js b/lib-es5/log.js
+index 786a5ead3f82ff6319fa47801f53e493c5c7939a..96ac270e9caa09cdac1062ca26268de136bbba72 100644
+--- a/lib-es5/log.js
++++ b/lib-es5/log.js
+@@ -61,7 +61,9 @@ var Log = /** @class */ (function () {
+         this.lines(lines);
+     };
+     Log.prototype.enableProgress = function (text) {
+-        (0, assert_1.default)(!this.bar);
++        if (this.bar) {
++            this.disableProgress();
++        }
+         text += ' '.repeat(35 - text.length);
+         this.bar = new progress_1.default("  " + text + " [:bar] :percent", {
+             stream: process.stdout,

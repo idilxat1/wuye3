@@ -24,3 +24,8 @@ pnpm-debug.log*
 .idea
 .vscode
 *.swp
+
+# desktop build artifacts
+apps/frontend/src-tauri/bin/property-backend.exe
+apps/frontend/src-tauri/bin/.env
+apps/frontend/src-tauri/target

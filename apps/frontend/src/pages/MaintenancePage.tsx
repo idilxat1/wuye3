@@ -7,6 +7,7 @@ import Table, { tableActionButtonBase } from "../components/Table";
 type MaintenancePlanStatus = "DRAFT" | "ACTIVE" | "PAUSED";
 type MaintenanceRunStatus = "PENDING" | "RUNNING" | "SUCCESS" | "FAILED";
 type BackupType = "FULL" | "INCREMENTAL" | "SNAPSHOT";
+type MaintenanceTabKey = "overview" | "plans" | "runs" | "archive" | "index" | "audit" | "schema";
 
 type BackupPlan = {
   id: string;
@@ -436,7 +437,7 @@ const defaultAuditFilter: AuditFilterState = {
 
 const MaintenancePage: React.FC = () => {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"overview" | "plans" | "runs" | "archive" | "schema">("overview");
+  const [activeTab, setActiveTab] = useState<MaintenanceTabKey>("overview");
   const [planPage, setPlanPage] = useState(1);
   const [runsPage, setRunsPage] = useState(1);
   const [planForm, setPlanForm] = useState<PlanFormState>(defaultPlanForm);

@@ -1,0 +1,13 @@
+Render 部署填写内容：
+
+1. Root Directory：`apps/backend`
+2. Build Command：`pnpm install --frozen-lockfile && pnpm run build`
+3. Start Command：`pnpm start`
+4. Environment Variables：
+   - `PORT=4000`
+   - `NODE_ENV=production`
+   - `DATABASE_URL=<NEON 提供的连接字符串>`
+   - `JWT_SECRET=<你的密钥>`
+   - `JWT_EXPIRES_IN=2h`
+
+保存该文件，后续部署时按此填写表单即可。

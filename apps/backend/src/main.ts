@@ -9,6 +9,18 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const port = configService.get<number>("app.port") ?? 4000;
 
+  app.enableCors({
+    origin: [
+      "http://localhost:5173",
+      "http://localhost:5174",
+      "http://127.0.0.1:5173",
+      "http://127.0.0.1:5174",
+      "tauri://localhost"
+    ],
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+  });
+
   app.setGlobalPrefix("api/v1");
   app.useGlobalPipes(
     new ValidationPipe({
