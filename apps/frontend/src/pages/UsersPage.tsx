@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../lib/api";
 import { ChangeEvent, useState } from "react";
 import { useAuthStore } from "../stores/auth";
-import toast from "react-hot-toast";
 import Modal from "../components/Modal";
 import Table, { tableActionButtonBase } from "../components/Table";
+import { notifyError, notifySuccess } from "../components/Notification";
 
 type User = {
   id: string;
@@ -19,6 +19,16 @@ type User = {
 
 type CompanyOption = { id: string; name: string };
 
+type UsersResponse = {
+  data: User[];
+  meta: {
+    total: number;
+    page: number;
+    size: number;
+    totalPages: number;
+  };
+};
+
 const defaultForm: Omit<User, "id" | "status"> = {
   username: "",
   name: "",
@@ -27,26 +37,31 @@ const defaultForm: Omit<User, "id" | "status"> = {
   companyId: null
 };
 
+const pageSize = 20;
+
 const UsersPage = () => {
   const auth = useAuthStore();
   const queryClient = useQueryClient();
   const [keyword, setKeyword] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
+  const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [form, setForm] = useState(defaultForm);
 
-  const { data: users, isLoading, error } = useQuery({
-    queryKey: ["users", keyword, roleFilter],
+  const { data: usersResponse, isLoading, error } = useQuery<UsersResponse>({
+    queryKey: ["users", keyword, roleFilter, page],
     enabled: auth.user?.role === "SYS_ADMIN",
     queryFn: async () => {
-      const res = await api.get<{ data: User[] }>("/users", {
+      const res = await api.get<UsersResponse>("/users", {
         params: {
-          keyword,
-          role: roleFilter || undefined
+          keyword: keyword || undefined,
+          role: roleFilter || undefined,
+          page,
+          size: pageSize
         }
       });
-      return res.data.data;
+      return res.data;
     }
   });
 
@@ -68,11 +83,11 @@ const UsersPage = () => {
       }
     },
     onSuccess: () => {
-      toast.success("用户信息已保存");
+      notifySuccess("用户信息已保存");
       queryClient.invalidateQueries({ queryKey: ["users"] });
       closeModal();
     },
-    onError: () => toast.error("保存失败")
+    onError: () => notifyError("保存失败")
   });
 
   const statusMutation = useMutation({
@@ -81,16 +96,16 @@ const UsersPage = () => {
       await api.patch(`/users/${user.id}/status`, { status: nextStatus });
     },
     onSuccess: () => {
-      toast.success("状态已更新");
+      notifySuccess("状态已更新");
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },
-    onError: () => toast.error("状态更新失败")
+    onError: () => notifyError("状态更新失败")
   });
 
   const resetPasswordMutation = useMutation({
     mutationFn: (userId: string) => api.patch(`/users/${userId}/reset-password`),
-    onSuccess: () => toast.success("已生成默认密码：123456"),
-    onError: () => toast.error("重置失败")
+    onSuccess: () => notifySuccess("已生成默认密码：123456"),
+    onError: () => notifyError("重置失败")
   });
 
   const openModal = (user?: User) => {
@@ -122,11 +137,11 @@ const UsersPage = () => {
 
   const handleSubmit = () => {
     if (!form.username || !form.name || !form.role) {
-      toast.error("请填写必填字段");
+      notifyError("请填写必填字段");
       return;
     }
     if (form.role === "PROPERTY_ADMIN" && !form.companyId) {
-      toast.error("物业管理员必须选择企业");
+      notifyError("物业管理员必须选择企业");
       return;
     }
     upsertMutation.mutate({
@@ -136,6 +151,12 @@ const UsersPage = () => {
       phone: form.phone || undefined
     });
   };
+
+  const users = usersResponse?.data ?? [];
+  const meta = usersResponse?.meta;
+  const totalPages = meta?.totalPages ?? 1;
+  const currentPage = meta?.page ?? page;
+  const rowStartIndex = (currentPage - 1) * pageSize;
 
   if (auth.user?.role !== "SYS_ADMIN") {
     return <p className="text-slate-400">只有系统管理员可访问用户管理。</p>;
@@ -151,13 +172,19 @@ const UsersPage = () => {
         <div className="flex flex-wrap gap-2">
           <input
             value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
+            onChange={(e) => {
+              setKeyword(e.target.value);
+              setPage(1);
+            }}
             placeholder="搜索用户..."
             className="rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm outline-none focus:border-brand"
           />
           <select
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
             className="rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm outline-none focus:border-brand"
           >
             <option value="">全部角色</option>
@@ -173,28 +200,29 @@ const UsersPage = () => {
         </div>
       </header>
 
-      <Table headers={["用户名", "姓名", "角色", "电话", "所属企业", "状态", "操作"]}>
+      <Table headers={["序号", "用户名", "姓名", "角色", "电话", "所属企业", "状态", "操作"]}>
         {isLoading && (
           <tr>
-            <td colSpan={7} className="px-4 py-4 text-center text-slate-400">
+            <td colSpan={8} className="px-4 py-4 text-center text-slate-400">
               加载中...
             </td>
           </tr>
         )}
         {error && (
           <tr>
-            <td colSpan={7} className="px-4 py-4 text-center text-red-400">
+            <td colSpan={8} className="px-4 py-4 text-center text-red-400">
               加载失败
             </td>
           </tr>
         )}
-        {users?.map((user) => (
+        {users.map((user, index) => (
           <tr key={user.id}>
+            <td className="px-4 py-3 font-semibold text-slate-200">{rowStartIndex + index + 1}</td>
             <td className="px-4 py-3 text-sm font-medium text-white">{user.username}</td>
             <td className="px-4 py-3">{user.name}</td>
-            <td className="px-4 py-3">{user.role === "SYS_ADMIN" ? "系统管理员" : "物业管理员"}</td>
-            <td className="px-4 py-3">{user.phone ?? "--"}</td>
-            <td className="px-4 py-3">{user.company?.name ?? "--"}</td>
+            <td className="px-4 py-3 text-slate-300">{user.role === "SYS_ADMIN" ? "系统管理员" : "物业管理员"}</td>
+            <td className="px-4 py-3 text-slate-300">{user.phone ?? "--"}</td>
+            <td className="px-4 py-3 text-slate-300">{user.company?.name ?? "--"}</td>
             <td className="px-4 py-3">
               <span
                 className={`rounded-full px-3 py-1 text-xs font-semibold ${
@@ -229,9 +257,9 @@ const UsersPage = () => {
             </td>
           </tr>
         ))}
-        {!isLoading && !error && users?.length === 0 && (
+        {!isLoading && !error && users.length === 0 && (
           <tr>
-            <td colSpan={7} className="px-4 py-4 text-center text-slate-400">
+            <td colSpan={8} className="px-4 py-4 text-center text-slate-400">
               暂无用户数据
             </td>
           </tr>

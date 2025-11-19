@@ -1,8 +1,8 @@
 ﻿import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import toast from "react-hot-toast";
 import api from "../lib/api";
 import Table, { tableActionButtonBase } from "../components/Table";
+import { notifyError, notifySuccess } from "../components/Notification";
 
 type MaintenancePlanStatus = "DRAFT" | "ACTIVE" | "PAUSED";
 type MaintenanceRunStatus = "PENDING" | "RUNNING" | "SUCCESS" | "FAILED";
@@ -592,7 +592,7 @@ const MaintenancePage: React.FC = () => {
       }
     },
     onSuccess: (_data, variables) => {
-      toast.success(variables.id ? "备份计划已更新" : "备份计划已创建");
+      notifySuccess(variables.id ? "备份计划已更新" : "备份计划已创建");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "backups"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
       setPlanForm(defaultPlanForm);
@@ -600,7 +600,7 @@ const MaintenancePage: React.FC = () => {
     },
     onError: (error) => {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(message ?? "操作失败，请稍后重试");
+      notifyError(message ?? "操作失败，请稍后重试");
     }
   });
 
@@ -609,13 +609,13 @@ const MaintenancePage: React.FC = () => {
       await api.post(`/maintenance/backups/plans/${planId}/run`, body);
     },
     onSuccess: () => {
-      toast.success("执行记录已保存");
+      notifySuccess("执行记录已保存");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "backups"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
       setRunsPage(1);
       setRunForm((prev) => ({ ...defaultRunForm, planId: prev.planId }));
     },
-    onError: () => toast.error("记录失败，请稍后重试")
+    onError: () => notifyError("记录失败，请稍后重试")
   });
 
   const schemaMutation = useMutation({
@@ -627,12 +627,12 @@ const MaintenancePage: React.FC = () => {
       }
     },
     onSuccess: () => {
-      toast.success("Schema 变更已保存");
+      notifySuccess("Schema 变更已保存");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "schema"] });
       setSchemaForm(defaultSchemaForm);
       setEditingSchemaId(null);
     },
-    onError: () => toast.error("保存失败，请稍后重试")
+    onError: () => notifyError("保存失败，请稍后重试")
   });
 
   const archivePolicyMutation = useMutation({
@@ -644,7 +644,7 @@ const MaintenancePage: React.FC = () => {
       }
     },
     onSuccess: (_data, variables) => {
-      toast.success(variables.id ? "归档策略已更新" : "归档策略已创建");
+      notifySuccess(variables.id ? "归档策略已更新" : "归档策略已创建");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policies"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policy-options"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
@@ -652,7 +652,7 @@ const MaintenancePage: React.FC = () => {
       setEditingArchivePolicyId(null);
       setArchivePolicyPage(1);
     },
-    onError: () => toast.error("保存归档策略失败，请稍后再试")
+    onError: () => notifyError("保存归档策略失败，请稍后再试")
   });
 
   const archiveStatusMutation = useMutation({
@@ -660,12 +660,12 @@ const MaintenancePage: React.FC = () => {
       await api.put(`/maintenance/archive/policies/${id}`, { status });
     },
     onSuccess: () => {
-      toast.success("策略状态已更新");
+      notifySuccess("策略状态已更新");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policies"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policy-options"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
     },
-    onError: () => toast.error("切换状态失败，请稍后再试")
+    onError: () => notifyError("切换状态失败，请稍后再试")
   });
 
   const archiveRunMutation = useMutation({
@@ -673,14 +673,14 @@ const MaintenancePage: React.FC = () => {
       await api.post(`/maintenance/archive/policies/${policyId}/run`, body);
     },
     onSuccess: () => {
-      toast.success("归档执行已记录");
+      notifySuccess("归档执行已记录");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "runs"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policies"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
       setArchiveRunPage(1);
       setArchiveRunForm((prev) => ({ ...defaultArchiveRunForm, policyId: prev.policyId }));
     },
-    onError: () => toast.error("记录归档执行失败，请稍后再试")
+    onError: () => notifyError("记录归档执行失败，请稍后再试")
   });
 
   const triggerBackupMutation = useMutation({
@@ -688,12 +688,12 @@ const MaintenancePage: React.FC = () => {
       await api.post(`/maintenance/backups/plans/${planId}/trigger`);
     },
     onSuccess: () => {
-      toast.success("已触发一次备份执行");
+      notifySuccess("已触发一次备份执行");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "backups"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "backups", "runs"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
     },
-    onError: () => toast.error("触发备份失败，请稍后再试")
+    onError: () => notifyError("触发备份失败，请稍后再试")
   });
 
   const triggerArchiveMutation = useMutation({
@@ -701,12 +701,12 @@ const MaintenancePage: React.FC = () => {
       await api.post(`/maintenance/archive/policies/${policyId}/trigger`);
     },
     onSuccess: () => {
-      toast.success("已触发一次归档执行");
+      notifySuccess("已触发一次归档执行");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "policies"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "archive", "runs"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
     },
-    onError: () => toast.error("触发归档失败，请稍后再试")
+    onError: () => notifyError("触发归档失败，请稍后再试")
   });
 
   const indexStatusMutation = useMutation({
@@ -714,11 +714,11 @@ const MaintenancePage: React.FC = () => {
       await api.put(`/maintenance/index-insights/${id}`, body);
     },
     onSuccess: () => {
-      toast.success("索引状态已更新");
+      notifySuccess("索引状态已更新");
       queryClient.invalidateQueries({ queryKey: ["maintenance", "index"] });
       queryClient.invalidateQueries({ queryKey: ["maintenance", "overview"] });
     },
-    onError: () => toast.error("更新索引状态失败，请稍后再试")
+    onError: () => notifyError("更新索引状态失败，请稍后再试")
   });
   const totalPendingChanges = useMemo(() => {
     const breakdown = overviewQuery.data?.schemaChanges.statusBreakdown ?? {};
@@ -727,7 +727,7 @@ const MaintenancePage: React.FC = () => {
 
   const handleSavePlan = () => {
     if (!planForm.name.trim() || !planForm.scheduleCron.trim() || !planForm.storageEndpoint.trim()) {
-      toast.error("请填写计划名称、调度规则和存储位置");
+      notifyError("请填写计划名称、调度规则和存储位置");
       return;
     }
     planMutation.mutate({
@@ -771,7 +771,7 @@ const MaintenancePage: React.FC = () => {
 
   const handleRecordRun = () => {
     if (!runForm.planId) {
-      toast.error("请选择备份计划");
+      notifyError("请选择备份计划");
       return;
     }
     runMutation.mutate({
@@ -792,12 +792,12 @@ const MaintenancePage: React.FC = () => {
 
   const handleSaveArchivePolicy = () => {
     if (!archivePolicyForm.name.trim() || !archivePolicyForm.tableName.trim()) {
-      toast.error("请填写策略名称和目标表名");
+      notifyError("请填写策略名称和目标表名");
       return;
     }
     const retentionDays = Number(archivePolicyForm.retentionDays);
     if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
-      toast.error("请输入有效的保留天数");
+      notifyError("请输入有效的保留天数");
       return;
     }
     let scopePayload: Record<string, unknown> | undefined;
@@ -809,7 +809,7 @@ const MaintenancePage: React.FC = () => {
         }
         scopePayload = parsed;
       } catch {
-        toast.error("Scope 需填写合法 JSON 对象");
+        notifyError("Scope 需填写合法 JSON 对象");
         return;
       }
     }
@@ -852,17 +852,17 @@ const MaintenancePage: React.FC = () => {
 
   const handleRecordArchiveRun = () => {
     if (!archiveRunForm.policyId) {
-      toast.error("请选择归档策略");
+      notifyError("请选择归档策略");
       return;
     }
     const processedRows = archiveRunForm.processedRows ? Number(archiveRunForm.processedRows) : undefined;
     if (processedRows !== undefined && !Number.isFinite(processedRows)) {
-      toast.error("处理行数需为数字");
+      notifyError("处理行数需为数字");
       return;
     }
     const transferredBytes = archiveRunForm.transferredBytes ? Number(archiveRunForm.transferredBytes) : undefined;
     if (transferredBytes !== undefined && !Number.isFinite(transferredBytes)) {
-      toast.error("传输字节数需为数字");
+      notifyError("传输字节数需为数字");
       return;
     }
     archiveRunMutation.mutate({
@@ -881,7 +881,7 @@ const MaintenancePage: React.FC = () => {
 
   const handleSaveSchema = () => {
     if (!schemaForm.version.trim() || !schemaForm.description.trim()) {
-      toast.error("请填写版本和描述");
+      notifyError("请填写版本和描述");
       return;
     }
     schemaMutation.mutate({
@@ -2066,7 +2066,7 @@ const MaintenancePage: React.FC = () => {
 
   const handleApplyAuditFilters = () => {
     if (auditFilterForm.start && auditFilterForm.end && auditFilterForm.start > auditFilterForm.end) {
-      toast.error("结束时间需晚于开始时间");
+      notifyError("结束时间需晚于开始时间");
       return;
     }
     setAuditFilters(auditFilterForm);

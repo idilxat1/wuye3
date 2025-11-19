@@ -8,6 +8,7 @@ import {
   createRootRouteWithContext
 } from "@tanstack/react-router";
 import { Toaster } from "react-hot-toast";
+import "./styles/toast.css";
 import { useAuthStore, type AuthStore } from "./stores/auth";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -19,6 +20,7 @@ import ElectricityPage from "./pages/ElectricityPage";
 import FeesPage from "./pages/FeesPage";
 import OperationLogsPage from "./pages/OperationLogsPage";
 import MaintenancePage from "./pages/MaintenancePage";
+import SystemSettingsPage from "./pages/SystemSettingsPage";
 import Shell from "./components/Shell";
 
 const queryClient = new QueryClient();
@@ -27,7 +29,18 @@ const rootRoute = createRootRouteWithContext<{ auth: AuthStore | undefined }>()(
   component: () => (
     <div className="min-h-screen bg-slate-950 text-white">
       <Outlet />
-      <Toaster />
+      <Toaster
+        position="top-center"
+        gutter={18}
+        toastOptions={{
+          duration: 4000,
+          style: {
+            background: "transparent",
+            boxShadow: "none",
+            padding: 0
+          }
+        }}
+      />
     </div>
   )
 });
@@ -114,6 +127,12 @@ const maintenanceRoute = createRoute({
   component: MaintenancePage
 });
 
+const systemSettingsRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: "/system-settings",
+  component: SystemSettingsPage
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   protectedRoute.addChildren([
@@ -125,7 +144,8 @@ const routeTree = rootRoute.addChildren([
     electricityRoute,
     feesRoute,
     logsRoute,
-    maintenanceRoute
+    maintenanceRoute,
+    systemSettingsRoute
   ])
 ]);
 

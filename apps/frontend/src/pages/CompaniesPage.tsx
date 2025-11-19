@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../lib/api";
 import { ChangeEvent, useState } from "react";
 import { useAuthStore } from "../stores/auth";
-import toast from "react-hot-toast";
 import Modal from "../components/Modal";
 import Table, { tableActionButtonBase } from "../components/Table";
+import { notifyError, notifySuccess } from "../components/Notification";
 
 type Company = {
   id: string;
@@ -19,6 +19,16 @@ type Company = {
   partyMemberCount?: number;
 };
 
+type CompaniesResponse = {
+  data: Company[];
+  meta: {
+    total: number;
+    page: number;
+    size: number;
+    totalPages: number;
+  };
+};
+
 const defaultForm: Omit<Company, "id"> = {
   name: "",
   legalPerson: "",
@@ -31,19 +41,24 @@ const defaultForm: Omit<Company, "id"> = {
   partyMemberCount: 0
 };
 
+const pageSize = 40;
+
 const CompaniesPage = () => {
   const auth = useAuthStore();
   const queryClient = useQueryClient();
   const [keyword, setKeyword] = useState("");
+  const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [form, setForm] = useState(defaultForm);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["companies", keyword],
+  const { data, isLoading, error } = useQuery<CompaniesResponse>({
+    queryKey: ["companies", keyword, page],
     queryFn: async () => {
-      const res = await api.get<{ data: Company[] }>("/companies", { params: { keyword } });
-      return res.data.data;
+      const res = await api.get<CompaniesResponse>("/companies", {
+        params: { keyword: keyword || undefined, page, size: pageSize }
+      });
+      return res.data;
     },
     enabled: auth.user?.role === "SYS_ADMIN"
   });
@@ -57,11 +72,11 @@ const CompaniesPage = () => {
       }
     },
     onSuccess: () => {
-      toast.success("企业信息已保存");
+      notifySuccess("企业信息已保存");
       queryClient.invalidateQueries({ queryKey: ["companies"] });
       closeModal();
     },
-    onError: () => toast.error("保存失败")
+    onError: () => notifyError("保存失败")
   });
 
   const openModal = (company?: Company) => {
@@ -90,7 +105,7 @@ const CompaniesPage = () => {
 
   const handleSubmit = () => {
     if (!form.name || !form.legalPerson || !form.legalPhone || !form.leader || !form.leaderPhone || !form.unifiedCode) {
-      toast.error("请完整填写基础信息");
+      notifyError("请完整填写基础信息");
       return;
     }
     upsertMutation.mutate({
@@ -101,7 +116,11 @@ const CompaniesPage = () => {
     });
   };
 
-  const companies = data ?? [];
+  const companies = data?.data ?? [];
+  const meta = data?.meta;
+  const totalPages = meta?.totalPages ?? 1;
+  const currentPage = meta?.page ?? page;
+  const rowStartIndex = (currentPage - 1) * pageSize;
 
   if (auth.user?.role !== "SYS_ADMIN") {
     return <p className="text-slate-400">只有系统管理员可访问企业管理。</p>;
@@ -117,7 +136,10 @@ const CompaniesPage = () => {
         <div className="flex gap-2">
           <input
             value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
+            onChange={(e) => {
+              setKeyword(e.target.value);
+              setPage(1);
+            }}
             placeholder="搜索企业..."
             className="rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm outline-none focus:border-brand"
           />
@@ -129,23 +151,24 @@ const CompaniesPage = () => {
           </button>
         </div>
       </header>
-            <Table headers={["企业名称", "法人", "负责人", "统一社会信用代码", "党组织", "操作"]}>
+      <Table headers={["序号", "企业名称", "法人", "负责人", "统一社会信用代码", "党组织", "操作"]}>
         {isLoading && (
           <tr>
-            <td colSpan={6} className="px-4 py-4 text-center text-slate-400">
+            <td colSpan={7} className="px-4 py-4 text-center text-slate-400">
               加载中...
             </td>
           </tr>
         )}
         {error && (
           <tr>
-            <td colSpan={6} className="px-4 py-4 text-center text-red-400">
+            <td colSpan={7} className="px-4 py-4 text-center text-red-400">
               加载失败
             </td>
           </tr>
         )}
-        {companies.map((company) => (
+        {companies.map((company, index) => (
           <tr key={company.id}>
+            <td className="px-4 py-3 font-semibold text-slate-200">{rowStartIndex + index + 1}</td>
             <td className="px-4 py-3 font-medium text-white">{company.name}</td>
             <td className="px-4 py-3 text-slate-300">{company.legalPerson}</td>
             <td className="px-4 py-3 text-slate-300">{company.leader}</td>
@@ -163,12 +186,36 @@ const CompaniesPage = () => {
         ))}
         {!isLoading && !error && companies.length === 0 && (
           <tr>
-            <td colSpan={6} className="px-4 py-4 text-center text-slate-400">
+            <td colSpan={7} className="px-4 py-4 text-center text-slate-400">
               暂无企业数据
             </td>
           </tr>
         )}
       </Table>
+
+      {meta && meta.totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-400">
+          <span>
+            第 {currentPage} / {totalPages} 页 · 共 {meta.total} 家企业
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+              disabled={currentPage === 1}
+              className="rounded-full border border-white/15 px-4 py-2 disabled:opacity-40"
+            >
+              上一页
+            </button>
+            <button
+              onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+              disabled={currentPage >= totalPages}
+              className="rounded-full border border-white/15 px-4 py-2 disabled:opacity-40"
+            >
+              下一页
+            </button>
+          </div>
+        </div>
+      )}
 
       <Modal open={modalOpen} onClose={closeModal} title={editingCompany ? "编辑企业" : "新增企业"}>
         <div className="grid gap-4 md:grid-cols-2">

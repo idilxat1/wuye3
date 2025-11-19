@@ -140,7 +140,7 @@ describe("RectificationsPage", () => {
 
     act(() =>
       useAuthStore.setState({
-        user: { id: "sys", username: "sys_admin", role: "SYS_ADMIN" }
+        user: { id: "sys", username: "sys_admin", name: "系统管理员", role: "SYS_ADMIN" }
       })
     );
 
@@ -163,7 +163,7 @@ describe("RectificationsPage", () => {
 
     act(() =>
       useAuthStore.setState({
-        user: { id: "pa", username: "property-admin", role: "PROPERTY_ADMIN", companyId: "comp-1" }
+        user: { id: "pa", username: "property-admin", name: "物业管理员", role: "PROPERTY_ADMIN", companyId: "comp-1" }
       })
     );
 

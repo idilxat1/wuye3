@@ -1,4 +1,4 @@
-﻿
+﻿﻿﻿﻿﻿
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChangeEvent, Fragment, useEffect, useState } from "react";
 import toast from "react-hot-toast";
@@ -32,6 +32,7 @@ type RectificationNotice = {
   acceptedAt?: string | null;
   reportedAt?: string | null;
   reviewedAt?: string | null;
+  createdBy?: { id: string; name: string; username: string } | null;
 };
 
 type PaginatedResponse<T> = {
@@ -126,7 +127,14 @@ const RectificationsPage = () => {
     queryFn: async () => {
       if (!auth.user) return [];
       if (auth.user.role !== "SYS_ADMIN") {
-        return auth.user?.companyId ? [{ id: auth.user.companyId, name: auth.user.companyId }] : [];
+        return auth.user?.companyId
+          ? [
+              {
+                id: auth.user.companyId,
+                name: auth.user.companyName ?? auth.user.username ?? "\u6240\u5c5e\u4f01\u4e1a"
+              }
+            ]
+          : [];
       }
       const res = await api.get<PaginatedResponse<CompanyOption>>("/companies", { params: { page: 1, size: 100 } });
       return res.data.data;
@@ -141,10 +149,9 @@ const RectificationsPage = () => {
       ? undefined
       : numberedCompanies.find((company) => company.id === auth.user?.companyId) ?? {
           id: auth.user?.companyId || "",
-          name: auth.user?.companyId || "",
-          label: "所属企业"
+          name: auth.user?.companyName ?? auth.user?.username ?? "",
+          label: `1. ${auth.user?.companyName ?? auth.user?.username ?? "\u6240\u5c5e\u4f01\u4e1a"}`
         };
-
   const communitiesQueryKey = isSysAdmin ? companyFilter : auth.user?.companyId;
   const { data: communityOptions = [] } = useQuery({
     queryKey: ["rectifications", "communities", communitiesQueryKey],
@@ -267,9 +274,18 @@ const RectificationsPage = () => {
       const res = await api.get<ArrayBuffer>(`/rectifications/${noticeId}/export`, {
         responseType: "arraybuffer"
       });
+      // 从响应头中获取文件名
+      const contentDisposition = res.headers['content-disposition'] || res.headers['Content-Disposition'];
+      let filename = `rectification-${noticeId}.docx`;
+      if (contentDisposition) {
+        const filenameMatch = contentDisposition.match(/filename\*?=[^"]*"?([^";]*)"?/);
+        if (filenameMatch && filenameMatch[1]) {
+          filename = decodeURIComponent(filenameMatch[1]);
+        }
+      }
       return {
         buffer: res.data,
-        filename: `rectification-${noticeId}.docx`
+        filename
       };
     },
     onSuccess: (data) => {
@@ -286,6 +302,17 @@ const RectificationsPage = () => {
       URL.revokeObjectURL(url);
     },
     onError: () => toast.error("导出失败，仅已通过的整改可导出")
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (noticeId: string) => {
+      await api.delete(`/rectifications/${noticeId}`);
+    },
+    onSuccess: () => {
+      toast.success("整改通知已删除");
+      queryClient.invalidateQueries({ queryKey: ["rectifications"] });
+    },
+    onError: () => toast.error("删除失败，请稍后再试")
   });
   const resetFilters = () => {
     setStatusFilter("");
@@ -399,6 +426,17 @@ const RectificationsPage = () => {
     acceptMutation.mutate(notice.id);
   };
 
+  const handleDelete = (notice: RectificationNotice) => {
+    if (!window.confirm(`确认删除整改通知吗？
+
+企业：${notice.company.name}
+小区：${notice.community.name}
+下发日期：${formatDate(notice.issueDate)}
+
+此操作不可恢复！`)) return;
+    deleteMutation.mutate(notice.id);
+  };
+
   const handleReportSubmit = () => {
     if (!selectedNotice) return;
     const measures = selectedNotice.issues.map((issue) => {
@@ -457,6 +495,12 @@ const RectificationsPage = () => {
   }, [isSysAdmin, numberedCompanies, companyFilter]);
 
   useEffect(() => {
+    if (isPropertyAdmin && auth.user?.companyId && !companyFilter) {
+      setCompanyFilter(auth.user.companyId);
+    }
+  }, [isPropertyAdmin, auth.user?.companyId, companyFilter]);
+
+  useEffect(() => {
     if (createModalOpen && isSysAdmin && numberedCompanies.length && !createForm.companyId) {
       setCreateForm((prev) => ({
         ...prev,
@@ -502,7 +546,7 @@ const RectificationsPage = () => {
             </select>
           ) : (
             <span className="rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-white">
-              {propertyCompanyOption?.label ?? "所属企业"}
+              {propertyCompanyOption?.label ?? "\u6240\u5c5e\u4f01\u4e1a"}
             </span>
           )}
           <select
@@ -552,24 +596,24 @@ const RectificationsPage = () => {
         </div>
       </div>
 
-      <Table headers={["企业", "小区", "下发日期", "状态", "整改期限", "问题数", "操作"]}>
+      <Table headers={["企业", "小区", "下发人", "下发日期", "状态", "整改期限", "问题数", "操作"]}>
         {isLoading && (
           <tr>
-            <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+            <td colSpan={8} className="px-4 py-6 text-center text-slate-400">
               正在加载整改通知...
             </td>
           </tr>
         )}
         {error && (
           <tr>
-            <td colSpan={7} className="px-4 py-6 text-center text-red-400">
+            <td colSpan={8} className="px-4 py-6 text-center text-red-400">
               加载失败，请刷新重试
             </td>
           </tr>
         )}
         {!isLoading && !error && rectifications.length === 0 && (
           <tr>
-            <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+            <td colSpan={8} className="px-4 py-6 text-center text-slate-400">
               暂无整改通知
             </td>
           </tr>
@@ -578,20 +622,11 @@ const RectificationsPage = () => {
           <tr key={notice.id}>
             <td className="px-4 py-3 font-medium">{notice.company.name}</td>
             <td className="px-4 py-3 text-slate-300">{notice.community.name}</td>
-            <td className="px-4 py-3">
-              <div className="space-y-1">
-                {notice.issues.slice(0, 3).map((issue) => (
-                  <p key={issue.id} className="text-sm text-slate-300">
-                    <span className="mr-2 rounded-full bg-white/10 px-2 py-0.5 text-xs text-slate-200">
-                      {ISSUE_TYPE_LABELS[issue.type]}
-                    </span>
-                    {issue.content}
-                  </p>
-                ))}
-                {notice.issues.length > 3 && (
-                  <p className="text-xs text-slate-500">...共{notice.issues.length} 条问题</p>
-                )}
-              </div>
+            <td className="px-4 py-3 text-slate-300">{notice.createdBy?.name || "--"}</td>
+            <td className="px-4 py-3 text-sm text-slate-300">
+              {formatDate(notice.issueDate)}
+              <br />
+              <span className="text-xs text-slate-500">受理：{formatDate(notice.acceptedAt)}</span>
             </td>
             <td className="px-4 py-3">
               <span
@@ -603,13 +638,9 @@ const RectificationsPage = () => {
                 <p className="mt-1 text-xs text-rose-200/80">驳回原因：{notice.rejectReason}</p>
               )}
             </td>
-            <td className="px-4 py-3 text-sm text-slate-300">
-              {formatDate(notice.issueDate)}
-              <br />
-              <span className="text-xs text-slate-500">受理：{formatDate(notice.acceptedAt)}</span>
-            </td>
             <td className="px-4 py-3 text-center">{notice.deadlineDays}</td>
-                        <td className="px-4 py-3">
+            <td className="px-4 py-3 text-center">{notice.issues.length}</td>
+            <td className="px-4 py-3">
               <div className="flex flex-wrap gap-2 text-sm">
                 {isPropertyAdmin && notice.status === "PENDING" && (
                   <button
@@ -650,6 +681,15 @@ const RectificationsPage = () => {
                 >
                   查看详情
                 </button>
+                {isSysAdmin && (
+                  <button
+                    className={`${tableActionButtonBase} bg-red-500/15 text-red-300 hover:bg-red-500/25`}
+                    onClick={() => handleDelete(notice)}
+                    disabled={deleteMutation.isPending}
+                  >
+                    删除
+                  </button>
+                )}
               </div>
             </td>
           </tr>

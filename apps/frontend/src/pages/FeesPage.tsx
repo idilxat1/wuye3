@@ -1,10 +1,12 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+﻿﻿﻿﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChangeEvent, useMemo, useState } from "react";
-import toast from "react-hot-toast";
+import { save } from '@tauri-apps/api/dialog';
+import { writeBinaryFile } from '@tauri-apps/api/fs';
 import api from "../lib/api";
 import Table, { tableActionButtonBase } from "../components/Table";
 import Modal from "../components/Modal";
 import { useAuthStore } from "../stores/auth";
+import { notifyError, notifySuccess } from "../components/Notification";
 
 type BillingCycle = "MONTHLY" | "QUARTERLY" | "YEARLY";
 type PropertyBillStatus = "PENDING" | "PAID" | "OVERDUE";
@@ -303,24 +305,24 @@ const FeesPage = () => {
       }
     },
     onSuccess: () => {
-      toast.success("收费规则已保存");
+      notifySuccess("收费规则已保存");
       setRuleModalOpen(false);
       setRuleForm(defaultRuleForm);
       setEditingRule(null);
       queryClient.invalidateQueries({ queryKey: ["fees", "rules"] });
       queryClient.invalidateQueries({ queryKey: ["fees", "ruleOptions"] });
     },
-    onError: () => toast.error("保存失败，请稍后再试")
+    onError: () => notifyError("保存失败，请稍后再试")
   });
 
   const deleteRuleMutation = useMutation({
     mutationFn: async (ruleId: string) => api.delete(`/fees/rules/${ruleId}`),
     onSuccess: () => {
-      toast.success("收费规则已删除");
+      notifySuccess("收费规则已删除");
       queryClient.invalidateQueries({ queryKey: ["fees", "rules"] });
       queryClient.invalidateQueries({ queryKey: ["fees", "ruleOptions"] });
     },
-    onError: () => toast.error("删除失败，可能存在关联账单")
+    onError: () => notifyError("删除失败，可能存在关联账单")
   });
 
   const createOrUpdateBill = useMutation({
@@ -345,13 +347,13 @@ const FeesPage = () => {
       }
     },
     onSuccess: () => {
-      toast.success("账单已保存");
+      notifySuccess("账单已保存");
       setBillModalOpen(false);
       setBillForm(defaultBillForm);
       setEditingBill(null);
       queryClient.invalidateQueries({ queryKey: ["fees", "bills"] });
     },
-    onError: () => toast.error("保存账单失败")
+    onError: () => notifyError("保存账单失败")
   });
 
   const billStatusMutation = useMutation({
@@ -359,9 +361,9 @@ const FeesPage = () => {
       api.patch(`/fees/bills/${id}/status`, { status }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["fees", "bills"] });
-      toast.success("账单状态已更新");
+      notifySuccess("账单状态已更新");
     },
-    onError: () => toast.error("更新状态失败")
+    onError: () => notifyError("更新状态失败")
   });
 
   const exportBillsMutation = useMutation({
@@ -385,26 +387,45 @@ const FeesPage = () => {
         (response.headers["Content-Disposition"] as string | undefined);
       const matched = disposition?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
       const filename = matched ? decodeURIComponent(matched[1]) : "property-bills.xlsx";
-      return {
-        buffer: response.data,
-        filename
-      };
-    },
-    onSuccess: (file) => {
-      const blob = new Blob([file.buffer], {
+      
+      // 在Tauri环境中显示保存文件对话框
+      const selectedPath = await save({
+        filters: [{
+          name: 'Excel Files',
+          extensions: ['xlsx']
+        }],
+        defaultPath: filename
+      });
+      
+      // 如果用户选择了保存路径，则写入文件
+      if (selectedPath) {
+        await writeBinaryFile(selectedPath, new Uint8Array(response.data));
+        return selectedPath;
+      }
+      
+      // 如果在Web环境中或用户取消了对话框，则使用原来的方法
+      const blob = new Blob([response.data], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = file.filename;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      toast.success("导出成功");
+      
+      return null;
     },
-    onError: () => toast.error("导出失败，请稍后再试")
+    onSuccess: (filePath) => {
+      if (filePath) {
+        notifySuccess(`文件已保存到: ${filePath}`);
+      } else {
+        notifySuccess("导出成功");
+      }
+    },
+    onError: () => notifyError("导出失败，请稍后再试")
   });
 
   const handleRuleFormChange = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
@@ -497,15 +518,15 @@ const FeesPage = () => {
 
   const validateRuleForm = () => {
     if (!ruleForm.communityId) {
-      toast.error("请选择所属小区");
+      notifyError("请选择所属小区");
       return false;
     }
     if (!ruleForm.name.trim()) {
-      toast.error("请填写收费名称");
+      notifyError("请填写收费名称");
       return false;
     }
     if (ruleForm.unitPrice <= 0) {
-      toast.error("单价必须大于 0");
+      notifyError("单价必须大于 0");
       return false;
     }
     return true;
@@ -513,27 +534,27 @@ const FeesPage = () => {
 
   const validateBillForm = () => {
     if (!billForm.ruleId) {
-      toast.error("请选择收费规则");
+      notifyError("请选择收费规则");
       return false;
     }
     if (!composeHouseNumber(billForm)) {
-      toast.error("请填写楼栋、单元或房号信息");
+      notifyError("请填写楼栋、单元或房号信息");
       return false;
     }
     if (billForm.area <= 0) {
-      toast.error("建筑面积需大于 0");
+      notifyError("建筑面积需大于 0");
       return false;
     }
     if (!billForm.startDate || !billForm.endDate) {
-      toast.error("请选择账期起止时间");
+      notifyError("请选择账期起止时间");
       return false;
     }
     if (new Date(billForm.startDate) > new Date(billForm.endDate)) {
-      toast.error("账期开始时间不能晚于结束时间");
+      notifyError("账期开始时间不能晚于结束时间");
       return false;
     }
     if (billForm.amount < 0) {
-      toast.error("金额不能为负数");
+      notifyError("金额不能为负数");
       return false;
     }
     return true;

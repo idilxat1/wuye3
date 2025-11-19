@@ -14,6 +14,7 @@ model Company {
   legalPhone         String
   leader             String
   leaderPhone        String
+  email              String?
   unifiedCode        String     @unique
   hasParty           Boolean    @default(false)
   partyType          PartyType?
@@ -37,6 +38,7 @@ model User {
   companyId String?
   logs      OperationLog[]
   refreshTokens RefreshToken[]
+  createdRectifications RectificationNotice[]
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 }
@@ -87,6 +89,8 @@ model RectificationNotice {
   acceptedAt   DateTime?
   reportedAt   DateTime?
   reviewedAt   DateTime?
+  createdBy    User?                  @relation(fields: [createdById], references: [id])
+  createdById  String?
   issues       RectificationIssue[]
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt
@@ -366,6 +370,11 @@ model SystemSetting {
   governmentLocation String?
   governmentName     String?
   amapApiKey         String?
+  smtpHost           String?
+  smtpPort           Int?
+  smtpUser           String?
+  smtpPassword       String?
+  smtpSecure         Boolean?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 }

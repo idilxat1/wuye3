@@ -1,8 +1,8 @@
 import { Link, Outlet, useRouter } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
-import toast from "react-hot-toast";
 import Modal from "./Modal";
+import { notifyError, notifySuccess } from "./Notification";
 import api from "../lib/api";
 import { useAuthStore } from "../stores/auth";
 
@@ -23,7 +23,10 @@ const NAV_ICONS: Record<string, ReactNode> = {
   electricity: navIcon("M11 3L6 14h5v7l7-13h-5l.01-5z"),
   fees: navIcon("M4 7h16v10H4V7zm8-4v4m0 10v4m-6-6h12"),
   logs: navIcon("M5 5h14v14H5V5zm4 3h6m-6 4h6m-6 4h4"),
-  maintenance: navIcon("M4 7h3l1-2h8l1 2h3v12H4V7zm8 3a4 4 0 100 8 4 4 0 000-8zm0 2a2 2 0 110 4 2 2 0 010-4z")
+  maintenance: navIcon("M4 7h3l1-2h8l1 2h3v12H4V7zm8 3a4 4 0 100 8 4 4 0 000-8zm0 2a2 2 0 110 4 2 2 0 010-4z"),
+  settings: navIcon(
+    "M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l1.8-1.4-1.5-2.6-2.1.85c-.5-.38-1.05-.68-1.65-.9L15.3 4h-3.6l-.39 2.91c-.6.22-1.15.52-1.65.9l-2.1-.85-1.5 2.6 1.8 1.4c-.04.31-.06.63-.06.94s.02.63.06.94l-1.8 1.4 1.5 2.6 2.1-.85c.5.38 1.05.68 1.65.9L11.7 20h3.6l.39-2.91c.6-.22 1.15-.52 1.65-.9l2.1.85 1.5-2.6-1.8-1.4zM12 14.5a2.5 2.5 0 110-5 2.5 2.5 0 010 5z"
+  )
 };
 
 type NavItem = {
@@ -42,7 +45,8 @@ const NAV_ITEMS: NavItem[] = [
   { label: "电费管理", to: "/electricity", icon: "electricity", roles: ["PROPERTY_ADMIN"] },
   { label: "物业费管理", to: "/fees", icon: "fees", roles: ["PROPERTY_ADMIN"] },
   { label: "操作日志", to: "/logs", icon: "logs", roles: ["SYS_ADMIN"] },
-  { label: "数据库维护", to: "/maintenance", icon: "maintenance", roles: ["SYS_ADMIN"] }
+  { label: "数据库维护", to: "/maintenance", icon: "maintenance", roles: ["SYS_ADMIN"] },
+  { label: "系统设置", to: "/system-settings", icon: "settings", roles: ["SYS_ADMIN"] }
 ];
 
 type PasswordFormState = {
@@ -104,6 +108,7 @@ const Shell = () => {
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [alertsModalOpen, setAlertsModalOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [passwordForm, setPasswordForm] = useState<PasswordFormState>(defaultPasswordForm);
 
   const menu = NAV_ITEMS.filter((item) => item.roles.includes(user?.role ?? "SYS_ADMIN"));
@@ -121,25 +126,25 @@ const Shell = () => {
   const passwordMutation = useMutation({
     mutationFn: async () => api.patch("/auth/password", passwordForm),
     onSuccess: async () => {
-      toast.success("密码修改成功，请重新登录");
+      notifySuccess("密码修改成功，请重新登录");
       setPasswordModalOpen(false);
       setPasswordForm(defaultPasswordForm);
       await handleLogout();
     },
-    onError: () => toast.error("修改密码失败，请稍后再试")
+    onError: () => notifyError("修改密码失败，请稍后再试")
   });
 
   const handlePasswordSubmit = () => {
     if (!passwordForm.oldPassword.trim() || !passwordForm.newPassword.trim()) {
-      toast.error("请完整填写密码信息");
+      notifyError("请完整填写密码信息");
       return;
     }
     if (passwordForm.newPassword.length < 6) {
-      toast.error("新密码长度至少 6 位");
+      notifyError("新密码长度至少 6 位");
       return;
     }
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      toast.error("两次输入的新密码不一致");
+      notifyError("两次输入的新密码不一致");
       return;
     }
     passwordMutation.mutate();
@@ -157,10 +162,10 @@ const Shell = () => {
   const revokeSessionMutation = useMutation({
     mutationFn: async (tokenId: string) => api.delete(`/auth/sessions/${tokenId}`),
     onSuccess: async () => {
-      toast.success("会话已注销");
+      notifySuccess("会话已注销");
       await sessionsQuery.refetch();
     },
-    onError: () => toast.error("注销失败，请稍后再试")
+    onError: () => notifyError("注销失败，请稍后再试")
   });
 
   const activeSessions = useMemo(() => sessionsQuery.data ?? [], [sessionsQuery.data]);
@@ -174,39 +179,70 @@ const Shell = () => {
     }
   });
   const alerts = alertsQuery.data?.alerts ?? [];
+  const showSidebarLabels = !sidebarCollapsed;
+  const collapseIconPath = sidebarCollapsed ? "M9 5l7 7-7 7" : "M15 5l-7 7 7 7";
+  const toggleSidebar = () => setSidebarCollapsed((prev) => !prev);
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-white">
-      <aside className="sticky top-0 hidden h-screen w-64 flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-slate-900/70 p-6 backdrop-blur md:flex">
-        <div className="mb-10">
-          <p className="text-xs uppercase tracking-[0.35em] text-slate-500">Property OPS</p>
-          <h1 className="mt-2 text-2xl font-semibold text-white">物业运营平台</h1>
-          <p className="mt-1 text-xs text-slate-400">聚焦企业、小区与整改的全流程管控。</p>
+      <aside
+        className={`sticky top-0 hidden h-screen flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-slate-900/70 backdrop-blur md:flex ${
+          sidebarCollapsed ? "w-20 p-4" : "w-64 p-6"
+        }`}
+      >
+        <div
+          className={`mb-6 ${
+            sidebarCollapsed ? "flex flex-col items-center gap-3" : "flex items-start justify-between gap-3"
+          }`}
+        >
+          {showSidebarLabels ? (
+            <div>
+              <p className="text-xs uppercase tracking-[0.35em] text-slate-500">Property OPS</p>
+              <h1 className="mt-2 text-2xl font-semibold text-white">物业运营平台</h1>
+              <p className="mt-1 text-xs text-slate-400">聚焦企业、小区与整改的全流程管控。</p>
+            </div>
+          ) : (
+            <div className="text-base font-semibold uppercase tracking-[0.35em] text-white">OPS</div>
+          )}
+          <button
+            onClick={toggleSidebar}
+            aria-label={sidebarCollapsed ? "展开侧边栏" : "折叠侧边栏"}
+            title={sidebarCollapsed ? "展开侧边栏" : "折叠侧边栏"}
+            className={`rounded-full border border-white/15 text-slate-300 transition hover:bg-white/10 hover:text-white ${
+              sidebarCollapsed ? "flex w-full items-center justify-center gap-2 px-3 py-2" : "p-2"
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.6}>
+              <path d={collapseIconPath} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
         </div>
-        <nav className="flex flex-col gap-1 text-sm">
+        <nav className={`flex flex-col gap-1 text-sm ${sidebarCollapsed ? "items-center" : ""}`}>
           {menu.map((item) => (
             <Link
               key={item.to}
               to={item.to}
-              className="rounded-lg px-3 py-2 text-slate-300 transition hover:bg-white/5"
+              title={item.label}
+              className={`w-full rounded-lg py-2 text-slate-300 transition hover:bg-white/5 ${
+                sidebarCollapsed ? "px-2" : "px-3"
+              }`}
               activeProps={{
                 className: "bg-gradient-to-r from-brand/80 to-brand text-white shadow-lg shadow-brand/30 hover:bg-brand"
               }}
             >
-              <div className="flex items-center gap-3">
+              <div className={`flex items-center gap-3 ${sidebarCollapsed ? "justify-center" : ""}`}>
                 <span className="text-white/80">{NAV_ICONS[item.icon]}</span>
-                <span className="font-medium tracking-wide">{item.label}</span>
+                {showSidebarLabels && <span className="font-medium tracking-wide">{item.label}</span>}
               </div>
             </Link>
           ))}
         </nav>
       </aside>
-
       <div className="flex flex-1 flex-col">
         <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/5 bg-slate-950/80 px-6 py-4 backdrop-blur">
           <div>
             <p className="text-xs uppercase tracking-[0.4em] text-slate-500">Control Center</p>
-            <p className="text-sm text-slate-300">欢迎回来，{user?.username ?? "用户"}</p>
+            <p className="text-sm text-slate-300">欢迎回来，{user?.name ?? user?.username ?? "用户"}</p>
           </div>
           <div className="flex flex-wrap gap-2 text-sm">
             <button

@@ -1,10 +1,12 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+﻿﻿﻿﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import toast from "react-hot-toast";
+import { save } from '@tauri-apps/api/dialog';
+import { writeBinaryFile } from '@tauri-apps/api/fs';
 import api from "../lib/api";
 import Table, { tableActionButtonBase } from "../components/Table";
 import Modal from "../components/Modal";
 import { useAuthStore } from "../stores/auth";
+import { notifyError, notifySuccess } from "../components/Notification";
 
 type PaginatedResponse<T> = {
   data: T[];
@@ -242,11 +244,11 @@ const ElectricityPage = () => {
       }
     },
     onSuccess: () => {
-      toast.success("商户信息已保存");
+      notifySuccess("商户信息已保存");
       closeMerchantModal();
       queryClient.invalidateQueries({ queryKey: ["electricityMerchants"] });
     },
-    onError: () => toast.error("保存失败，请稍后重试")
+    onError: () => notifyError("保存失败，请稍后重试")
   });
 
   const merchantDeleteMutation = useMutation({
@@ -254,10 +256,10 @@ const ElectricityPage = () => {
       await api.delete(`/electricity/merchants/${merchantId}`);
     },
     onSuccess: () => {
-      toast.success("商户已删除");
+      notifySuccess("商户已删除");
       queryClient.invalidateQueries({ queryKey: ["electricityMerchants"] });
     },
-    onError: () => toast.error("删除失败")
+    onError: () => notifyError("删除失败")
   });
 
   const recordMutation = useMutation({
@@ -277,11 +279,11 @@ const ElectricityPage = () => {
       }
     },
     onSuccess: () => {
-      toast.success("电费记录已保存");
+      notifySuccess("电费记录已保存");
       closeRecordModal();
       queryClient.invalidateQueries({ queryKey: ["electricityRecords"] });
     },
-    onError: () => toast.error("保存失败")
+    onError: () => notifyError("保存失败")
   });
 
   const recordDeleteMutation = useMutation({
@@ -289,10 +291,10 @@ const ElectricityPage = () => {
       await api.delete(`/electricity/records/${recordId}`);
     },
     onSuccess: () => {
-      toast.success("记录已删除");
+      notifySuccess("记录已删除");
       queryClient.invalidateQueries({ queryKey: ["electricityRecords"] });
     },
-    onError: () => toast.error("删除失败")
+    onError: () => notifyError("删除失败")
   });
 
   const exportMutation = useMutation({
@@ -310,26 +312,45 @@ const ElectricityPage = () => {
         (response.headers["Content-Disposition"] as string | undefined);
       const matched = disposition?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
       const filename = matched ? decodeURIComponent(matched[1]) : "electricity-records.xlsx";
-      return {
-        buffer: response.data,
-        filename
-      };
-    },
-    onSuccess: (file) => {
-      const blob = new Blob([file.buffer], {
+      
+      // 在Tauri环境中显示保存文件对话框
+      const selectedPath = await save({
+        filters: [{
+          name: 'Excel Files',
+          extensions: ['xlsx']
+        }],
+        defaultPath: filename
+      });
+      
+      // 如果用户选择了保存路径，则写入文件
+      if (selectedPath) {
+        await writeBinaryFile(selectedPath, new Uint8Array(response.data));
+        return selectedPath;
+      }
+      
+      // 如果在Web环境中或用户取消了对话框，则使用原来的方法
+      const blob = new Blob([response.data], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = file.filename;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      toast.success("导出成功");
+      
+      return null;
     },
-    onError: () => toast.error("导出失败，请稍后再试")
+    onSuccess: (filePath) => {
+      if (filePath) {
+        notifySuccess(`文件已保存到: ${filePath}`);
+      } else {
+        notifySuccess("导出成功");
+      }
+    },
+    onError: () => notifyError("导出失败，请稍后再试")
   });
 
   const closeMerchantModal = () => {
@@ -381,7 +402,7 @@ const ElectricityPage = () => {
       setLastRecordHint(null);
     } else {
       if (!recordMerchantId) {
-        toast.error("请先选择商户");
+        notifyError("请先选择商户");
         return;
       }
       const latest = records[0];
@@ -448,19 +469,19 @@ const ElectricityPage = () => {
 
   const validateMerchantForm = () => {
     if (!merchantForm.communityId) {
-      toast.error("请选择所属小区");
+      notifyError("请选择所属小区");
       return false;
     }
     if (!merchantForm.name.trim()) {
-      toast.error("请填写商户名称");
+      notifyError("请填写商户名称");
       return false;
     }
     if (merchantForm.price < 0) {
-      toast.error("电价不能为负数");
+      notifyError("电价不能为负数");
       return false;
     }
     if (merchantForm.phone && !/^1[3-9]\d{9}$/.test(merchantForm.phone)) {
-      toast.error("请输入合法的11位手机号");
+      notifyError("请输入合法的11位手机号");
       return false;
     }
     return true;
@@ -468,15 +489,15 @@ const ElectricityPage = () => {
 
   const validateRecordForm = () => {
     if (!recordForm.merchantId) {
-      toast.error("请选择商户");
+      notifyError("请选择商户");
       return false;
     }
     if (!recordForm.recordDate) {
-      toast.error("请选择抄表日期");
+      notifyError("请选择抄表日期");
       return false;
     }
     if (recordForm.electricityUsed < 0 || recordForm.amount < 0) {
-      toast.error("用电量或电费不能为负数");
+      notifyError("用电量或电费不能为负数");
       return false;
     }
     return true;

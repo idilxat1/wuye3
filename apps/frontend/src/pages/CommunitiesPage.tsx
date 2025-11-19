@@ -1,10 +1,12 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+﻿﻿﻿﻿﻿﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChangeEvent, useMemo, useState } from "react";
-import toast from "react-hot-toast";
+import { save } from '@tauri-apps/api/dialog';
+import { writeBinaryFile } from '@tauri-apps/api/fs';
 import api from "../lib/api";
 import { useAuthStore } from "../stores/auth";
 import Modal from "../components/Modal";
 import Table, { tableActionButtonBase } from "../components/Table";
+import { notifyError, notifySuccess } from "../components/Notification";
 
 type Community = {
   id: string;
@@ -101,7 +103,7 @@ const defaultForm: FormState = {
   longitude: ""
 };
 
-const pageSize = 10;
+const pageSize = 40;
 
 const CommunitiesPage = () => {
   const auth = useAuthStore();
@@ -118,7 +120,9 @@ const CommunitiesPage = () => {
     companyId: isPropertyAdmin ? auth.user?.companyId ?? "" : ""
   });
   const [modalMode, setModalMode] = useState<"create" | "edit" | "view">("create");
+  const [deleteTarget, setDeleteTarget] = useState<Community | null>(null);
   const [actionsEnabled, setActionsEnabled] = useState(true);
+  const communitiesQueryKey = ["communities", keyword, companyFilter, page] as const;
   const isReadOnly = modalMode === "view";
   const modalTitle = modalMode === "view" ? "查看小区" : form.id ? "编辑小区" : "新增小区";
   const baseInputClass =
@@ -139,7 +143,7 @@ const CommunitiesPage = () => {
   });
 
   const communitiesQuery = useQuery<CommunitiesResponse>({
-    queryKey: ["communities", keyword, companyFilter, page],
+    queryKey: communitiesQueryKey,
     enabled: !!auth.user,
     queryFn: async () => {
       const res = await api.get<CommunitiesResponse>("/communities", {
@@ -248,7 +252,7 @@ const CommunitiesPage = () => {
       }
     },
     onSuccess: () => {
-      toast.success("小区信息已保存");
+      notifySuccess("小区信息已保存");
       setModalOpen(false);
       setForm({
         ...defaultForm,
@@ -256,18 +260,42 @@ const CommunitiesPage = () => {
       });
       queryClient.invalidateQueries({ queryKey: ["communities"] });
     },
-    onError: () => toast.error("保存失败")
+    onError: () => notifyError("保存失败")
   });
 
   const removeMutation = useMutation({
     mutationFn: async (communityId: string) => {
       await api.delete(`/communities/${communityId}`);
+      return communityId;
+    },
+    onMutate: async (communityId: string) => {
+      await queryClient.cancelQueries({ queryKey: communitiesQueryKey });
+      const previousData = queryClient.getQueryData<CommunitiesResponse>(communitiesQueryKey);
+      if (previousData) {
+        const updatedCommunities = previousData.data.filter((community) => community.id !== communityId);
+        queryClient.setQueryData<CommunitiesResponse>(communitiesQueryKey, {
+          ...previousData,
+          data: updatedCommunities,
+          meta: previousData.meta
+            ? { ...previousData.meta, total: Math.max(previousData.meta.total - 1, 0) }
+            : previousData.meta
+        });
+      }
+      return { previousData };
+    },
+    onError: (_error, _communityId, context) => {
+      if (context?.previousData) {
+        queryClient.setQueryData(communitiesQueryKey, context.previousData);
+      }
+      notifyError("删除失败");
     },
     onSuccess: () => {
-      toast.success("小区已删除");
-      queryClient.invalidateQueries({ queryKey: ["communities"] });
+      notifySuccess("小区已删除");
     },
-    onError: () => toast.error("删除失败")
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["communities"] });
+      setDeleteTarget(null);
+    }
   });
 
   const exportMutation = useMutation({
@@ -276,20 +304,54 @@ const CommunitiesPage = () => {
         params,
         responseType: "arraybuffer"
       });
+      // 从响应头中获取文件名
+      const contentDisposition = response.headers['content-disposition'] || response.headers['Content-Disposition'];
+      let filename = `communities-${new Date().toISOString().split("T")[0]}.xlsx`;
+      if (contentDisposition) {
+        const filenameMatch = contentDisposition.match(/filename\*?=[^"]*"?([^";]*)"?/);
+        if (filenameMatch && filenameMatch[1]) {
+          filename = decodeURIComponent(filenameMatch[1]);
+        }
+      }
+      
+      // 在Tauri环境中显示保存文件对话框
+      const selectedPath = await save({
+        filters: [{
+          name: 'Excel Files',
+          extensions: ['xlsx']
+        }],
+        defaultPath: filename
+      });
+      
+      // 如果用户选择了保存路径，则写入文件
+      if (selectedPath) {
+        await writeBinaryFile(selectedPath, new Uint8Array(response.data));
+        return selectedPath;
+      }
+      
+      // 如果在Web环境中或用户取消了对话框，则使用原来的方法
       const blob = new Blob([response.data], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `communities-${new Date().toISOString().split("T")[0]}.xlsx`;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
+      
+      return null;
     },
-    onSuccess: () => toast.success("导出成功"),
-    onError: () => toast.error("导出失败")
+    onSuccess: (filePath) => {
+      if (filePath) {
+        notifySuccess(`文件已保存到: ${filePath}`);
+      } else {
+        notifySuccess("导出成功");
+      }
+    },
+    onError: () => notifyError("导出失败")
   });
 
   const openModal = (community?: Community, mode: "create" | "edit" | "view" = "edit") => {
@@ -392,31 +454,40 @@ const CommunitiesPage = () => {
 
   const handleSubmit = () => {
     if (!form.name.trim()) {
-      toast.error("请填写小区名称");
+      notifyError("请填写小区名称");
       return;
     }
     if (isSysAdmin && !form.companyId) {
-      toast.error("请选择所属企业");
+      notifyError("请选择所属企业");
       return;
     }
     if (form.actualHouses > form.totalHouses) {
-      toast.error("实际户数不能大于总户数");
+      notifyError("实际户数不能大于总户数");
       return;
     }
     if (form.hasOwnersCommittee && form.ownersCommitteeMembers <= 0) {
-      toast.error("请填写业委会人数");
+      notifyError("请填写业委会人数");
       return;
     }
     if (form.hasOwnersCommittee && form.ownersCommitteeHasParty && form.ownersCommitteePartyMembers < 0) {
-      toast.error("请填写正确的业委会党员数");
+      notifyError("请填写正确的业委会党员数");
       return;
     }
     mutation.mutate(form);
   };
 
-  const handleDelete = (communityId: string) => {
-    if (!window.confirm("确认删除该小区？此操作不可恢复")) return;
-    removeMutation.mutate(communityId);
+  const openDeleteModal = (community: Community) => {
+    setDeleteTarget(community);
+  };
+
+  const handleDeleteConfirm = () => {
+    if (!deleteTarget) return;
+    removeMutation.mutate(deleteTarget.id);
+  };
+
+  const closeDeleteModal = () => {
+    if (removeMutation.isPending) return;
+    setDeleteTarget(null);
   };
 
   const handleKeywordChange = (value: string) => {
@@ -564,7 +635,7 @@ const CommunitiesPage = () => {
                         <button
                           className={`${tableActionButtonBase} bg-rose-500/15 text-rose-300 hover:bg-rose-500/25`}
                           disabled={removeMutation.isPending}
-                          onClick={() => handleDelete(community.id)}
+                          onClick={() => openDeleteModal(community)}
                         >
                           删除
                         </button>
@@ -933,8 +1004,30 @@ const CommunitiesPage = () => {
           )}
         </div>
       </Modal>
+      <Modal open={!!deleteTarget} onClose={closeDeleteModal} title="确认删除小区">
+        <p className="text-sm text-slate-300">
+          确定要删除小区「{deleteTarget?.name ?? "--"}」吗？删除后将无法恢复。
+        </p>
+        <div className="mt-6 flex justify-end gap-3 text-sm">
+          <button
+            onClick={closeDeleteModal}
+            disabled={removeMutation.isPending}
+            className="rounded-full border border-white/20 px-4 py-2 text-slate-300 disabled:opacity-50"
+          >
+            取消
+          </button>
+          <button
+            onClick={handleDeleteConfirm}
+            disabled={removeMutation.isPending}
+            className="rounded-full bg-rose-500/80 px-5 py-2 font-semibold text-white disabled:opacity-50"
+          >
+            {removeMutation.isPending ? "删除中..." : "确认删除"}
+          </button>
+        </div>
+      </Modal>
     </section>
   );
 };
 
 export default CommunitiesPage;
+

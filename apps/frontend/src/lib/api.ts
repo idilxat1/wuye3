@@ -21,7 +21,7 @@ const tauriAdapter = async (config: any) => {
     
     // Parse response data
     let data = response.data;
-    if (typeof data === 'string' && config.headers?.['Accept']?.includes('application/json')) {
+    if (typeof data === 'string' && (config.headers?.['Content-Type']?.includes('application/json') || config.headers?.['content-type']?.includes('application/json'))) {
       try {
         data = JSON.parse(data);
       } catch (e) {
@@ -38,12 +38,24 @@ const tauriAdapter = async (config: any) => {
       request: {}
     };
   } catch (error: any) {
+    // Try to parse error response
+    let errorData = error.data;
+    if (typeof errorData === 'string') {
+      try {
+        errorData = JSON.parse(errorData);
+      } catch (e) {
+        // Keep as string if parse fails
+      }
+    }
+        
+    const response = {
+      status: error.status || 0,
+      data: errorData
+    };
+    
     throw {
       message: error.message || 'Network Error',
-      response: {
-        status: error.status || 0,
-        data: error.data
-      },
+      response,
       config
     };
   }

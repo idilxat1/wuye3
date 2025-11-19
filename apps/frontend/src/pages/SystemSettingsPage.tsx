@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import toast from "react-hot-toast";
 import api from "../lib/api";
+import { notifyError, notifySuccess } from "../components/Notification";
 
 type SystemSettings = {
   governmentLocation?: string | null;
@@ -10,7 +10,7 @@ type SystemSettings = {
 };
 
 const fieldClass =
-  "mt-1 w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none focus:border-brand";
+  "mt-1 w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-white outline-none transition focus:border-brand focus:ring-1 focus:ring-brand";
 
 export default function SystemSettingsPage() {
   const queryClient = useQueryClient();
@@ -42,10 +42,12 @@ export default function SystemSettingsPage() {
     mutationFn: (payload: SystemSettings) => api.put("/system-settings", payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["system-settings"] });
-      toast.success("系统设置已保存");
+      notifySuccess("系统设置已保存");
     },
-    onError: () => {
-      toast.error("保存失败，请稍后再试");
+    onError: (error: unknown) => {
+      const message =
+        (error as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "保存失败，请稍后再试";
+      notifyError(message);
     }
   });
 
@@ -65,7 +67,7 @@ export default function SystemSettingsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-semibold text-white">系统设置</h1>
-        <p className="mt-2 text-sm text-slate-400">维护政府部门信息和高德地图 API Key，仅系统管理员可编辑。</p>
+        <p className="mt-2 text-sm text-slate-400">维护政府单位信息和高德地图 API Key，仅系统管理员可见并可编辑。</p>
       </div>
 
       <form
@@ -73,23 +75,23 @@ export default function SystemSettingsPage() {
         className="max-w-3xl space-y-6 rounded-2xl border border-white/10 bg-slate-900/40 p-6 shadow-xl"
       >
         <div>
-          <label className="text-sm text-slate-300">政府部门所在地</label>
+          <label className="text-sm text-slate-300">政府单位所在地</label>
           <input
             className={fieldClass}
             placeholder="示例：新疆维吾尔自治区伊宁市"
             value={form.governmentLocation ?? ""}
-            onChange={(e) => handleChange("governmentLocation", e.target.value)}
+            onChange={(event) => handleChange("governmentLocation", event.target.value)}
             disabled={settingsQuery.isLoading || updateMutation.isPending}
           />
         </div>
 
         <div>
-          <label className="text-sm text-slate-300">政府部门名称</label>
+          <label className="text-sm text-slate-300">政府单位名称</label>
           <input
             className={fieldClass}
             placeholder="示例：城市管理局"
             value={form.governmentName ?? ""}
-            onChange={(e) => handleChange("governmentName", e.target.value)}
+            onChange={(event) => handleChange("governmentName", event.target.value)}
             disabled={settingsQuery.isLoading || updateMutation.isPending}
           />
         </div>
@@ -100,11 +102,11 @@ export default function SystemSettingsPage() {
             className={fieldClass}
             placeholder="请输入高德开放平台申请的 Key"
             value={form.amapApiKey ?? ""}
-            onChange={(e) => handleChange("amapApiKey", e.target.value)}
+            onChange={(event) => handleChange("amapApiKey", event.target.value)}
             disabled={settingsQuery.isLoading || updateMutation.isPending}
           />
           <p className="mt-1 text-xs text-slate-500">
-            高德 Key 用于地图定位、行政区划等功能，仅保存字符串，不会自动验证。
+            该 Key 仅用于地图定位、行政区划等功能的调用，不会在前端显示，也不会自动校验有效性。
           </p>
         </div>
 
@@ -112,7 +114,7 @@ export default function SystemSettingsPage() {
           <button
             type="submit"
             disabled={updateMutation.isPending || settingsQuery.isLoading}
-            className="rounded-lg bg-brand px-6 py-2 text-white transition hover:bg-brand/80 disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-lg bg-brand px-6 py-2 text-sm font-semibold text-white transition hover:bg-brand/80 disabled:cursor-not-allowed disabled:opacity-60"
           >
             保存设置
           </button>
@@ -121,4 +123,3 @@ export default function SystemSettingsPage() {
     </div>
   );
 }
-

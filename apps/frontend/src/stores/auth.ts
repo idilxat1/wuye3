@@ -7,8 +7,10 @@ export type UserRole = "SYS_ADMIN" | "PROPERTY_ADMIN";
 export interface UserSession {
   id: string;
   username: string;
+  name: string;
   role: UserRole;
   companyId?: string | null;
+  companyName?: string | null;
 }
 
 export interface AuthState {
