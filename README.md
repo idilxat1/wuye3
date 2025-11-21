@@ -1,3 +1,24 @@
+## 如何快速启动项目（本地开发）
+
+1. **生成 Prisma Client（首次或 schema 变更后执行）**  
+   ```bash
+   pnpm install
+   pnpm --filter @property/backend prisma:generate
+   ```
+   如果 `.env` 里配置了数据库，这一步会基于 `prisma/schema.prisma` 生成最新的类型，确保后端能访问所有枚举和模型。
+
+2. **启动后端（NestJS + Prisma）**  
+   ```bash
+   pnpm dev:backend
+   ```
+   默认监听 `http://localhost:3000`，REST 接口前缀为 `/api/v1`。若需重置数据，可先进入 `apps/backend` 运行 `pnpm exec prisma migrate deploy` 或 `pnpm exec prisma db seed`。
+
+3. **启动前端（React + Vite）**  
+   ```bash
+   pnpm dev:frontend
+   ```
+   Vite 会在 `http://localhost:5173` 监听请求，前端会把 API 请求代理到步骤 2 的地址。
+
 # Property Management Platform Monorepo
 
 This workspace uses `pnpm` and contains:
